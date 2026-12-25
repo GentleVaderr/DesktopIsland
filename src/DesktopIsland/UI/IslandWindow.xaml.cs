@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using DesktopIsland.Core;
@@ -11,13 +13,25 @@ namespace DesktopIsland.UI;
 
 public partial class IslandWindow : Window
 {
-    public const double HostWidthDip = 440;
-    public const double HostHeightDip = 120;
+    public const double HostWidthDip = 460;
+    public const double HostHeightDip = 290;
 
-    private const double CompactWidth = 180;
-    private const double CompactHeight = 32;
-    private const double ExpandedWidth = 380;
-    private const double ExpandedHeight = 84;
+    private const double CompactIdleWidth = 180;
+    private const double CompactIdleHeight = 32;
+    public const double CompactMediaMinWidth = 170;
+    public const double CompactMediaMaxWidth = 280;
+    private const double CompactMediaAlbumArtWidth = 22;
+    private const double CompactMediaVisualizerWidth = 24;
+    // Border (2) + outer grid margin (6+10) + title margin (8+8) + 2px glyph rounding buffer.
+    private const double CompactMediaHorizontalPadding = 36;
+    public const double CompactMediaChromeWidth =
+        CompactMediaAlbumArtWidth + CompactMediaVisualizerWidth + CompactMediaHorizontalPadding;
+    public const double CompactMediaMaxTextSlotWidth = CompactMediaMaxWidth - CompactMediaChromeWidth;
+    private const double CompactMediaHeight = 34;
+    private const double CompactHudWidth = 236;
+    private const double CompactHudHeight = 36;
+    private const double ExpandedWidth = 420;
+    private const double ExpandedHeight = 244;
     private const double TuckedWidth = 120;
     private const double TuckedHeight = 5;
     private const double TuckHotzoneHeightDip = 8;
@@ -27,13 +41,14 @@ public partial class IslandWindow : Window
     private static readonly Thickness NormalMargin = new(0, 8, 0, 0);
     private static readonly Thickness TuckedMargin = new(0, 0, 0, 0);
 
-    private static readonly CornerRadius CompactRadius = new(16);
+    private static readonly CornerRadius CompactRadius = new(17);
     private static readonly CornerRadius ExpandedRadius = new(22);
     private static readonly CornerRadius TuckedRadius = new(0, 0, 4, 4);
 
     private readonly FocusController _focusController = new();
     private readonly HoverStateMachine _hoverStateMachine;
     private readonly DispatcherTimer _tuckPollTimer;
+    private readonly IslandShellViewModel _shellViewModel;
 
     private MonitorInfo _monitor;
     private nint _hwnd;
@@ -41,16 +56,25 @@ public partial class IslandWindow : Window
     private IslandVisualState _previousState = IslandVisualState.Compact;
 
     public FocusController FocusController => _focusController;
+    public nint Handle => _hwnd;
 
-    public IslandWindow(MonitorInfo monitor)
+    public event Action<nint>? HandleInitialized;
+    public event Action<nint>? HandleClosing;
+
+    public IslandWindow(MonitorInfo monitor, IslandShellViewModel shellViewModel)
     {
         InitializeComponent();
 
         _monitor = monitor;
+        _shellViewModel = shellViewModel;
+        DataContext = _shellViewModel;
         UpdateMonitorBadge(monitor);
 
         _hoverStateMachine = new HoverStateMachine(() => new DispatcherDebounceTimer(Dispatcher));
         _hoverStateMachine.StateChanged += OnVisualStateChanged;
+        _shellViewModel.CompactModeChanged += OnCompactModeChanged;
+        _shellViewModel.CompactMediaTitleChanged += OnCompactMediaTitleChanged;
+        _shellViewModel.MediaTrackChanged += OnMediaTrackChanged;
 
         _tuckPollTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -64,6 +88,11 @@ public partial class IslandWindow : Window
         var (leftDip, topDip) = monitor.GetTopCenterDip(HostWidthDip);
         Left = leftDip;
         Top = topDip;
+
+        var (initialW, initialH) = GetCompactTargetSize(_shellViewModel.CompactMode);
+        PillRoot.Width = initialW;
+        PillRoot.Height = initialH;
+        SyncCompactMarqueeEligibility();
 
         SourceInitialized += OnSourceInitialized;
         Closed += OnWindowClosed;
@@ -99,6 +128,8 @@ public partial class IslandWindow : Window
         {
             ApplyPhysicalPlacement(_monitor);
         }
+
+        OnCompactMediaTitleChanged(_shellViewModel.Media.Title);
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -106,6 +137,7 @@ public partial class IslandWindow : Window
         _hwnd = new WindowInteropHelper(this).Handle;
         ApplyPhysicalPlacement(_monitor);
         ApplyClickThrough(_hoverStateMachine.State == IslandVisualState.Tucked);
+        HandleInitialized?.Invoke(_hwnd);
     }
 
     private void ApplyPhysicalPlacement(MonitorInfo monitor)
@@ -136,16 +168,131 @@ public partial class IslandWindow : Window
         _hoverStateMachine.OnPointerLeave();
     }
 
+    private void OnCompactModeChanged(CompactPresentationMode mode)
+    {
+        SyncCompactMarqueeEligibility();
+
+        // Only morph pill dimensions in Compact state; never interrupt Expanded or fullscreen Tucked.
+        if (_hoverStateMachine.State != IslandVisualState.Compact)
+        {
+            return;
+        }
+
+        var (targetW, targetH) = GetCompactTargetSize(mode);
+        AnimatePill(
+            targetWidth: targetW,
+            targetHeight: targetH,
+            targetMargin: NormalMargin,
+            targetCornerRadius: CompactRadius,
+            targetOpacity: 1.0,
+            borderThickness: new Thickness(1),
+            durationMs: 210,
+            useSpring: mode == CompactPresentationMode.TransientHud);
+    }
+
+    private void OnCompactMediaTitleChanged(string _)
+    {
+        SyncCompactMarqueeEligibility();
+
+        var state = _hoverStateMachine.State;
+        if (state != IslandVisualState.Compact && state != IslandVisualState.PassivePeek)
+        {
+            return;
+        }
+
+        if (state == IslandVisualState.Compact && _shellViewModel.CompactMode != CompactPresentationMode.Media)
+        {
+            return;
+        }
+
+        var (targetW, targetH) = GetCompactTargetSize(CompactPresentationMode.Media);
+        AnimatePill(
+            targetWidth: targetW,
+            targetHeight: targetH,
+            targetMargin: NormalMargin,
+            targetCornerRadius: CompactRadius,
+            targetOpacity: 1.0,
+            borderThickness: new Thickness(1),
+            durationMs: 220,
+            useSpring: false);
+    }
+
+    private void OnMediaTrackChanged(MediaSnapshot _)
+    {
+        SyncCompactMarqueeEligibility();
+        _hoverStateMachine.TriggerFullscreenTrackPeek();
+    }
+
+    public static double ComputeCompactMediaWidth(double measuredTextWidth)
+    {
+        var naturalWidth = CompactMediaChromeWidth + Math.Max(0.0, measuredTextWidth);
+        return Math.Clamp(naturalWidth, CompactMediaMinWidth, CompactMediaMaxWidth);
+    }
+
+    public static bool ShouldEnableCompactMarquee(double measuredTextWidth)
+    {
+        return measuredTextWidth > CompactMediaMaxTextSlotWidth + 1.0;
+    }
+
+    private double MeasureCompactTitleWidth(string? title)
+    {
+        if (string.IsNullOrEmpty(title))
+        {
+            return 0.0;
+        }
+
+        var pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        if (pixelsPerDip <= 0)
+        {
+            pixelsPerDip = 1.0;
+        }
+
+        var typeface = new Typeface(
+            CompactTitleMarquee.FontFamily,
+            FontStyles.Normal,
+            CompactTitleMarquee.FontWeight,
+            FontStretches.Normal);
+
+        var formatted = new FormattedText(
+            title,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            typeface,
+            CompactTitleMarquee.FontSize,
+            Brushes.White,
+            numberSubstitution: null,
+            TextFormattingMode.Display,
+            pixelsPerDip);
+
+        return Math.Ceiling(formatted.WidthIncludingTrailingWhitespace);
+    }
+
+    private void SyncCompactMarqueeEligibility()
+    {
+        var measuredWidth = MeasureCompactTitleWidth(_shellViewModel.Media.Title);
+        CompactTitleMarquee.AllowScroll = ShouldEnableCompactMarquee(measuredWidth);
+    }
+
+    private (double Width, double Height) GetCompactTargetSize(CompactPresentationMode mode) => mode switch
+    {
+        CompactPresentationMode.Media => (ComputeCompactMediaWidth(MeasureCompactTitleWidth(_shellViewModel.Media.Title)), CompactMediaHeight),
+        CompactPresentationMode.TransientHud => (CompactHudWidth, CompactHudHeight),
+        _ => (CompactIdleWidth, CompactIdleHeight)
+    };
+
     private void OnVisualStateChanged(IslandVisualState state)
     {
         var previous = _previousState;
         _previousState = state;
 
         var generation = ++_animationGeneration;
-        var isTucked = state == IslandVisualState.Tucked;
+        var isPassivePeek = state == IslandVisualState.PassivePeek;
+        var isClickThrough = state is IslandVisualState.Tucked or IslandVisualState.PassivePeek;
 
-        // Poll GetCursorPos only while tucked so idle CPU stays < 1%.
-        if (isTucked)
+        _shellViewModel.SetPassiveMediaPeek(isPassivePeek);
+
+        // Poll GetCursorPos only while tucked or passively peeking so idle CPU stays < 1%.
+        if (isClickThrough)
         {
             _tuckPollTimer.Start();
         }
@@ -154,7 +301,9 @@ public partial class IslandWindow : Window
             _tuckPollTimer.Stop();
         }
 
-        ApplyClickThrough(isTucked);
+        ApplyClickThrough(isClickThrough);
+        CompactTitleMarquee.IsActive = state is IslandVisualState.Compact or IslandVisualState.PassivePeek;
+        ExpandedMediaView.IsExpandedActive = state == IslandVisualState.Expanded;
         PeekTopBridge.Visibility = state == IslandVisualState.Expanded
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -162,9 +311,25 @@ public partial class IslandWindow : Window
         switch (state)
         {
             case IslandVisualState.Compact:
+                var (compactW, compactH) = GetCompactTargetSize(_shellViewModel.CompactMode);
                 AnimatePill(
-                    targetWidth: CompactWidth,
-                    targetHeight: CompactHeight,
+                    targetWidth: compactW,
+                    targetHeight: compactH,
+                    targetMargin: NormalMargin,
+                    targetCornerRadius: CompactRadius,
+                    targetOpacity: 1.0,
+                    borderThickness: new Thickness(1),
+                    durationMs: 240,
+                    useSpring: false);
+                CrossFadeContent(generation, compactVisible: true, expandedVisible: false, tuckVisible: false);
+                break;
+
+            case IslandVisualState.PassivePeek:
+                SyncCompactMarqueeEligibility();
+                var (peekW, peekH) = GetCompactTargetSize(CompactPresentationMode.Media);
+                AnimatePill(
+                    targetWidth: peekW,
+                    targetHeight: peekH,
                     targetMargin: NormalMargin,
                     targetCornerRadius: CompactRadius,
                     targetOpacity: 1.0,
@@ -186,7 +351,7 @@ public partial class IslandWindow : Window
                     useSpring: true);
                 CrossFadeContent(generation, compactVisible: false, expandedVisible: true, tuckVisible: false);
 
-                if (previous == IslandVisualState.Tucked)
+                if (previous is IslandVisualState.Tucked or IslandVisualState.PassivePeek)
                 {
                     // Re-sync WPF hit-testing under a stationary cursor so MouseLeave fires reliably even on fast flicks.
                     PillHitArea.UpdateLayout();
@@ -218,7 +383,7 @@ public partial class IslandWindow : Window
 
     private void OnTuckPollTick(object? sender, EventArgs e)
     {
-        if (_hoverStateMachine.State != IslandVisualState.Tucked)
+        if (_hoverStateMachine.State is not (IslandVisualState.Tucked or IslandVisualState.PassivePeek))
         {
             _tuckPollTimer.Stop();
             return;
@@ -241,7 +406,7 @@ public partial class IslandWindow : Window
     {
         var duration = new Duration(TimeSpan.FromMilliseconds(durationMs));
         IEasingFunction sizeEase = useSpring
-            ? new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.16 }
+            ? new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.14 }
             : new CubicEase { EasingMode = EasingMode.EaseOut };
         var smoothEase = new CubicEase { EasingMode = EasingMode.EaseOut };
 
@@ -303,10 +468,18 @@ public partial class IslandWindow : Window
 
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        if (_hwnd != 0)
+        {
+            HandleClosing?.Invoke(_hwnd);
+        }
+
         SourceInitialized -= OnSourceInitialized;
         Closed -= OnWindowClosed;
         _tuckPollTimer.Stop();
         _tuckPollTimer.Tick -= OnTuckPollTick;
+        _shellViewModel.CompactModeChanged -= OnCompactModeChanged;
+        _shellViewModel.CompactMediaTitleChanged -= OnCompactMediaTitleChanged;
+        _shellViewModel.MediaTrackChanged -= OnMediaTrackChanged;
         _hoverStateMachine.StateChanged -= OnVisualStateChanged;
         _hoverStateMachine.Dispose();
         _focusController.Dispose();

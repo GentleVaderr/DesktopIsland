@@ -6,7 +6,8 @@ public enum IslandVisualState
 {
     Compact,
     Expanded,
-    Tucked
+    Tucked,
+    PassivePeek
 }
 
 public interface IDebounceTimer : IDisposable
@@ -61,12 +62,15 @@ public sealed class HoverStateMachine : IDisposable
     public static readonly TimeSpan DefaultHoverInDelay = TimeSpan.FromMilliseconds(180);
     public static readonly TimeSpan DefaultHoverOutGrace = TimeSpan.FromMilliseconds(300);
     public static readonly TimeSpan DefaultPeekDwellDelay = TimeSpan.FromMilliseconds(350);
+    public static readonly TimeSpan DefaultPassivePeekDuration = TimeSpan.FromMilliseconds(2500);
 
     private readonly IDebounceTimer _hoverInTimer;
     private readonly IDebounceTimer _hoverOutTimer;
+    private readonly IDebounceTimer _passivePeekTimer;
     private readonly TimeSpan _hoverInDelay;
     private readonly TimeSpan _hoverOutGrace;
     private readonly TimeSpan _peekDwellDelay;
+    private readonly TimeSpan _passivePeekDuration;
     private readonly Func<TimeSpan> _clock;
     private bool _isPointerInside;
     private bool _isFullscreen;
@@ -83,13 +87,16 @@ public sealed class HoverStateMachine : IDisposable
         TimeSpan? hoverInDelay = null,
         TimeSpan? hoverOutGrace = null,
         TimeSpan? peekDwellDelay = null,
-        Func<TimeSpan>? clock = null)
+        Func<TimeSpan>? clock = null,
+        TimeSpan? passivePeekDuration = null)
     {
         _hoverInTimer = timerFactory();
         _hoverOutTimer = timerFactory();
+        _passivePeekTimer = timerFactory();
         _hoverInDelay = hoverInDelay ?? DefaultHoverInDelay;
         _hoverOutGrace = hoverOutGrace ?? DefaultHoverOutGrace;
         _peekDwellDelay = peekDwellDelay ?? DefaultPeekDwellDelay;
+        _passivePeekDuration = passivePeekDuration ?? DefaultPassivePeekDuration;
         _clock = clock ?? (() => TimeSpan.FromMilliseconds(Environment.TickCount64));
     }
 
@@ -144,11 +151,11 @@ public sealed class HoverStateMachine : IDisposable
 
     /// <summary>
     /// Tracks continuous cursor dwell inside the tucked top-edge hotzone.
-    /// Transitions from Tucked to Expanded once dwell reaches PeekDwellDelay (350ms).
+    /// Transitions from Tucked or PassivePeek to Expanded once dwell reaches PeekDwellDelay (350ms).
     /// </summary>
     public void UpdateTuckHotzone(bool isCursorInHotzone)
     {
-        if (_disposed || State != IslandVisualState.Tucked)
+        if (_disposed || (State != IslandVisualState.Tucked && State != IslandVisualState.PassivePeek))
         {
             _hotzoneEnteredAt = null;
             return;
@@ -172,7 +179,39 @@ public sealed class HoverStateMachine : IDisposable
             _hotzoneEnteredAt = null;
             _isPointerInside = true;
             _hoverOutTimer.Stop();
+            _passivePeekTimer.Stop();
             TransitionTo(IslandVisualState.Expanded);
+        }
+    }
+
+    /// <summary>
+    /// Briefly surfaces the compact media pill while fullscreen-tucked on a real track change,
+    /// resetting the timer on rapid skips and returning to Tucked automatically.
+    /// </summary>
+    public void TriggerFullscreenTrackPeek()
+    {
+        if (_disposed || !_isFullscreen)
+        {
+            return;
+        }
+
+        if (State != IslandVisualState.Tucked && State != IslandVisualState.PassivePeek)
+        {
+            return;
+        }
+
+        _passivePeekTimer.Start(_passivePeekDuration, () =>
+        {
+            if (!_disposed && State == IslandVisualState.PassivePeek)
+            {
+                var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
+                TransitionTo(restState);
+            }
+        });
+
+        if (State == IslandVisualState.Tucked)
+        {
+            TransitionTo(IslandVisualState.PassivePeek);
         }
     }
 
@@ -190,13 +229,15 @@ public sealed class HoverStateMachine : IDisposable
         {
             _hoverInTimer.Stop();
             _hoverOutTimer.Stop();
+            _passivePeekTimer.Stop();
             _isPointerInside = false;
             TransitionTo(IslandVisualState.Tucked);
         }
-        else if (State == IslandVisualState.Tucked)
+        else if (State is IslandVisualState.Tucked or IslandVisualState.PassivePeek)
         {
             _hoverInTimer.Stop();
             _hoverOutTimer.Stop();
+            _passivePeekTimer.Stop();
             TransitionTo(IslandVisualState.Compact);
         }
     }
@@ -222,5 +263,6 @@ public sealed class HoverStateMachine : IDisposable
         _disposed = true;
         _hoverInTimer.Dispose();
         _hoverOutTimer.Dispose();
+        _passivePeekTimer.Dispose();
     }
 }
