@@ -14,19 +14,30 @@
         RenderOptions.BitmapScalingMode="NearestNeighbor"
         TextOptions.TextFormattingMode="Display">
     <Grid Background="Transparent">
-        <Border x:Name="PillRoot"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Top"
-                Width="180"
-                Height="32"
-                Margin="0,8,0,0"
-                CornerRadius="16"
-                BorderThickness="1"
-                Background="{DynamicResource IslandBackgroundBrush}"
-                BorderBrush="{DynamicResource IslandBorderBrush}"
-                SnapsToDevicePixels="True"
-                MouseEnter="OnPillMouseEnter"
-                MouseLeave="OnPillMouseLeave">
+        <Grid x:Name="PillHitArea"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Top"
+              Background="Transparent"
+              MouseEnter="OnPillMouseEnter"
+              MouseLeave="OnPillMouseLeave">
+            <!-- Invisible hit-bridge covering the 8px top gap only while Expanded so peeked top-edge cursors stay inside PillHitArea -->
+            <Border x:Name="PeekTopBridge"
+                    Height="8"
+                    VerticalAlignment="Top"
+                    Background="#01000000"
+                    Visibility="Collapsed" />
+
+            <Border x:Name="PillRoot"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    Width="180"
+                    Height="32"
+                    Margin="0,8,0,0"
+                    CornerRadius="16"
+                    BorderThickness="1"
+                    Background="{DynamicResource IslandBackgroundBrush}"
+                    BorderBrush="{DynamicResource IslandBorderBrush}"
+                    SnapsToDevicePixels="True">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="16"
                                   ShadowDepth="3"
@@ -110,5 +121,6 @@
                         Visibility="Collapsed" />
             </Grid>
         </Border>
+        </Grid>
     </Grid>
 </Window>

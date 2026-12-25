@@ -123,6 +123,98 @@ Run("HoverStateMachine: fullscreen tuck overrides hover and restores to Compact"
     AssertEqual(IslandVisualState.Compact, sm.State, "Exiting fullscreen restores Compact");
 });
 
+Run("HoverStateMachine: dwell-to-peek requires continuous 350ms and returns to Tucked on leave", () =>
+{
+    var timers = new List<ManualTimer>();
+    var nowMs = 0L;
+    using var sm = new HoverStateMachine(
+        () =>
+        {
+            var t = new ManualTimer();
+            timers.Add(t);
+            return t;
+        },
+        clock: () => TimeSpan.FromMilliseconds(nowMs));
+
+    var hoverOut = timers[1];
+
+    sm.SetFullscreen(true);
+    AssertEqual(IslandVisualState.Tucked, sm.State);
+
+    // Dwell 300ms then leave -> resets dwell, stays Tucked
+    sm.UpdateTuckHotzone(true);
+    nowMs = 300;
+    sm.UpdateTuckHotzone(true);
+    AssertEqual(IslandVisualState.Tucked, sm.State, "300ms dwell must not peek yet");
+
+    nowMs = 360;
+    sm.UpdateTuckHotzone(false);
+    nowMs = 420;
+    sm.UpdateTuckHotzone(true);
+    nowMs = 700; // only 280ms since re-enter
+    sm.UpdateTuckHotzone(true);
+    AssertEqual(IslandVisualState.Tucked, sm.State, "Dwell must restart after leaving hotzone");
+
+    // Continuous 350ms from 420 -> 770ms -> expands to peek
+    nowMs = 770;
+    sm.UpdateTuckHotzone(true);
+    AssertEqual(IslandVisualState.Expanded, sm.State, "350ms continuous dwell should peek/expand");
+
+    // Leave while fullscreen still active -> waits 300ms grace -> returns to Tucked
+    sm.OnPointerLeave();
+    AssertTrue(hoverOut.IsRunning, "Hover-out grace should start on leave from peek");
+    AssertEqual(TimeSpan.FromMilliseconds(300), hoverOut.LastInterval);
+    hoverOut.Trigger();
+    AssertEqual(IslandVisualState.Tucked, sm.State, "Should return to Tucked while fullscreen active");
+});
+
+Run("HoverStateMachine: exiting fullscreen while peeking collapses to Compact on leave", () =>
+{
+    var timers = new List<ManualTimer>();
+    var nowMs = 0L;
+    using var sm = new HoverStateMachine(
+        () =>
+        {
+            var t = new ManualTimer();
+            timers.Add(t);
+            return t;
+        },
+        clock: () => TimeSpan.FromMilliseconds(nowMs));
+
+    sm.SetFullscreen(true);
+    sm.UpdateTuckHotzone(true);
+    nowMs = 350;
+    sm.UpdateTuckHotzone(true);
+    AssertEqual(IslandVisualState.Expanded, sm.State);
+
+    // Redundant SetFullscreen(true) does not cancel active peek
+    sm.SetFullscreen(true);
+    AssertEqual(IslandVisualState.Expanded, sm.State);
+
+    // Fullscreen app exits while peeking -> remains Expanded until cursor leaves, then settles to Compact
+    sm.SetFullscreen(false);
+    AssertEqual(IslandVisualState.Expanded, sm.State);
+
+    sm.OnPointerLeave();
+    timers[1].Trigger();
+    AssertEqual(IslandVisualState.Compact, sm.State);
+});
+
+Run("MonitorInfo: top-center tuck hotzone bounds and Contains across DPI", () =>
+{
+    var mon100 = new MonitorInfo(@"\\.\DISPLAY1", "Display 1", new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true);
+    var hz100 = mon100.GetTopCenterHotzonePx(120, 8);
+    AssertEqual(new PixelRect(900, 0, 1020, 8), hz100, "100% DPI 120x8 hotzone");
+    AssertTrue(hz100.Contains(960, 0), "Top-center inside");
+    AssertTrue(hz100.Contains(960, 7), "Bottom row inside");
+    AssertTrue(!hz100.Contains(960, 8), "Below 8px outside");
+    AssertTrue(!hz100.Contains(899, 3), "Left of bar outside");
+
+    var mon150 = new MonitorInfo(@"\\.\DISPLAY2", "Display 2", new PixelRect(-1920, 0, 0, 1080), new PixelRect(-1920, 0, 0, 1040), 144, 144, false);
+    var hz150 = mon150.GetTopCenterHotzonePx(120, 8);
+    AssertEqual(new PixelRect(-1050, 0, -870, 12), hz150, "150% DPI scaled hotzone");
+});
+
 Run("FullscreenEvaluator: detects fullscreen per monitor and excludes shell/own/windowed", () =>
 {
     var mon1 = new MonitorInfo(@"\\.\DISPLAY1", "Display 1", new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1400), 96, 96, true);

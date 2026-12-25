@@ -4,6 +4,9 @@ public sealed record PixelRect(int Left, int Top, int Right, int Bottom)
 {
     public int Width => Right - Left;
     public int Height => Bottom - Top;
+
+    public bool Contains(int x, int y) =>
+        x >= Left && x < Right && y >= Top && y < Bottom;
 }
 
 public sealed record MonitorInfo(
@@ -27,6 +30,12 @@ public sealed record MonitorInfo(
         var leftPx = BoundsPx.Left + ((BoundsPx.Width - widthPx) / 2);
         var topPx = BoundsPx.Top;
         return (leftPx, topPx, widthPx, heightPx);
+    }
+
+    public PixelRect GetTopCenterHotzonePx(double widthDip, double heightDip)
+    {
+        var (leftPx, topPx, widthPx, heightPx) = GetTopCenterPlacementPx(widthDip, heightDip);
+        return new PixelRect(leftPx, topPx, leftPx + widthPx, topPx + heightPx);
     }
 
     public (double LeftDip, double TopDip) GetTopCenterDip(double hostWidthDip)

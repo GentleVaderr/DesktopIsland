@@ -60,27 +60,37 @@ public sealed class HoverStateMachine : IDisposable
 {
     public static readonly TimeSpan DefaultHoverInDelay = TimeSpan.FromMilliseconds(180);
     public static readonly TimeSpan DefaultHoverOutGrace = TimeSpan.FromMilliseconds(300);
+    public static readonly TimeSpan DefaultPeekDwellDelay = TimeSpan.FromMilliseconds(350);
 
     private readonly IDebounceTimer _hoverInTimer;
     private readonly IDebounceTimer _hoverOutTimer;
     private readonly TimeSpan _hoverInDelay;
     private readonly TimeSpan _hoverOutGrace;
+    private readonly TimeSpan _peekDwellDelay;
+    private readonly Func<TimeSpan> _clock;
     private bool _isPointerInside;
+    private bool _isFullscreen;
+    private TimeSpan? _hotzoneEnteredAt;
     private bool _disposed;
 
     public IslandVisualState State { get; private set; } = IslandVisualState.Compact;
+    public bool IsFullscreen => _isFullscreen;
 
     public event Action<IslandVisualState>? StateChanged;
 
     public HoverStateMachine(
         Func<IDebounceTimer> timerFactory,
         TimeSpan? hoverInDelay = null,
-        TimeSpan? hoverOutGrace = null)
+        TimeSpan? hoverOutGrace = null,
+        TimeSpan? peekDwellDelay = null,
+        Func<TimeSpan>? clock = null)
     {
         _hoverInTimer = timerFactory();
         _hoverOutTimer = timerFactory();
         _hoverInDelay = hoverInDelay ?? DefaultHoverInDelay;
         _hoverOutGrace = hoverOutGrace ?? DefaultHoverOutGrace;
+        _peekDwellDelay = peekDwellDelay ?? DefaultPeekDwellDelay;
+        _clock = clock ?? (() => TimeSpan.FromMilliseconds(Environment.TickCount64));
     }
 
     public void OnPointerEnter()
@@ -126,28 +136,67 @@ public sealed class HoverStateMachine : IDisposable
         {
             if (!_disposed && !_isPointerInside && State == IslandVisualState.Expanded)
             {
-                TransitionTo(IslandVisualState.Compact);
+                var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
+                TransitionTo(restState);
             }
         });
     }
 
+    /// <summary>
+    /// Tracks continuous cursor dwell inside the tucked top-edge hotzone.
+    /// Transitions from Tucked to Expanded once dwell reaches PeekDwellDelay (350ms).
+    /// </summary>
+    public void UpdateTuckHotzone(bool isCursorInHotzone)
+    {
+        if (_disposed || State != IslandVisualState.Tucked)
+        {
+            _hotzoneEnteredAt = null;
+            return;
+        }
+
+        if (!isCursorInHotzone)
+        {
+            _hotzoneEnteredAt = null;
+            return;
+        }
+
+        var now = _clock();
+        if (_hotzoneEnteredAt is null)
+        {
+            _hotzoneEnteredAt = now;
+            return;
+        }
+
+        if (now - _hotzoneEnteredAt.Value >= _peekDwellDelay)
+        {
+            _hotzoneEnteredAt = null;
+            _isPointerInside = true;
+            _hoverOutTimer.Stop();
+            TransitionTo(IslandVisualState.Expanded);
+        }
+    }
+
     public void SetFullscreen(bool isFullscreen)
     {
-        if (_disposed)
+        if (_disposed || _isFullscreen == isFullscreen)
         {
             return;
         }
 
-        _hoverInTimer.Stop();
-        _hoverOutTimer.Stop();
+        _isFullscreen = isFullscreen;
+        _hotzoneEnteredAt = null;
 
         if (isFullscreen)
         {
+            _hoverInTimer.Stop();
+            _hoverOutTimer.Stop();
             _isPointerInside = false;
             TransitionTo(IslandVisualState.Tucked);
         }
         else if (State == IslandVisualState.Tucked)
         {
+            _hoverInTimer.Stop();
+            _hoverOutTimer.Stop();
             TransitionTo(IslandVisualState.Compact);
         }
     }
