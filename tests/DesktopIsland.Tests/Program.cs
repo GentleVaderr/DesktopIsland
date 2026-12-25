@@ -1,6 +1,10 @@
 using System.IO;
 using DesktopIsland.Core;
+using DesktopIsland.Modules;
+using DesktopIsland.Modules.HardwareHud;
 using DesktopIsland.Services;
+using DesktopIsland.UI;
+using DesktopIsland.UI.Controls;
 using DesktopIsland.UI.Themes;
 
 var failures = new List<string>();
@@ -319,6 +323,238 @@ Run("SettingsStore: JSON round-trip and corrupt-file fallback", () =>
             Directory.Delete(tempDir, recursive: true);
         }
     }
+});
+
+Run("AudioSpectrumProcessor: FFT maps 440Hz tone to 12 normalized bands and triggers >2s silence gate", () =>
+{
+    var nowMs = 0L;
+    var processor = new AudioSpectrumProcessor(
+        silenceTimeout: TimeSpan.FromSeconds(2),
+        clock: () => TimeSpan.FromMilliseconds(nowMs));
+
+    const int sampleRate = 48000;
+    var sine = new float[AudioSpectrumProcessor.FftLength];
+    for (var i = 0; i < sine.Length; i++)
+    {
+        sine[i] = 0.5f * MathF.Sin(2f * MathF.PI * 440f * i / sampleRate);
+    }
+
+    processor.ProcessMonoSamples(sine, sampleRate);
+    var bands = new double[AudioSpectrumProcessor.BandCount];
+    processor.CopyBands(bands, idleDecay: 0.5);
+
+    AssertEqual(12, bands.Length, "Band count");
+    AssertTrue(bands.Max() > 0.4, $"440Hz sine should energize spectrum (max={bands.Max():F3})");
+    AssertTrue(bands.All(b => b is >= 0.0 and <= 1.0), "All bands must remain in [0..1]");
+    AssertTrue(!processor.IsSilenceTimeoutElapsed(), "Active audio must not trigger silence timeout");
+
+    // Feed silence and advance clock just before and past 2s
+    var silence = new float[AudioSpectrumProcessor.FftLength];
+    nowMs = 1999;
+    processor.ProcessMonoSamples(silence, sampleRate);
+    AssertTrue(!processor.IsSilenceTimeoutElapsed(), "Silence timeout must not trigger at 1999ms");
+
+    nowMs = 2000;
+    AssertTrue(processor.IsSilenceTimeoutElapsed(), "Silence timeout must trigger at >=2000ms");
+
+    // New sound resets silence timer
+    processor.ProcessMonoSamples(sine, sampleRate);
+    AssertTrue(!processor.IsSilenceTimeoutElapsed(), "Audible frame must reset silence timeout");
+});
+
+Run("ClipboardHistoryStore: 20-item cap, pin preservation, dedup, self-copy suppression, clear unpinned", () =>
+{
+    var store = new ClipboardHistoryStore(maxItems: 20);
+    ClipboardEntry MakeText(string s) => new(
+        Id: Guid.NewGuid(),
+        Kind: ClipboardEntryKind.Text,
+        ContentHash: "T:" + s,
+        Text: s,
+        PreviewText: s,
+        ImagePngBytes: null,
+        Thumbnail: null,
+        CapturedAt: DateTimeOffset.UtcNow);
+
+    // Consecutive duplicates rejected
+    var first = MakeText("hello");
+    AssertTrue(store.TryAdd(first), "First entry should add");
+    AssertTrue(!store.TryAdd(MakeText("hello")), "Consecutive duplicate must be skipped");
+    AssertEqual(1, store.Items.Count);
+
+    // Self-copy suppression ignores matching re-copy without duplicating
+    store.MarkSelfCopy("T:hello");
+    AssertTrue(!store.TryAdd(MakeText("hello")), "Self-triggered re-copy must be suppressed");
+    AssertEqual(1, store.Items.Count);
+
+    // Pin oldest entry, then push 25 more distinct entries -> cap stays 20 and pinned item survives
+    AssertTrue(store.TogglePin(first.Id), "Pin should succeed");
+    for (var i = 0; i < 25; i++)
+    {
+        AssertTrue(store.TryAdd(MakeText($"item-{i}")), $"Entry item-{i} should add");
+    }
+
+    AssertEqual(20, store.Items.Count, "History must cap at 20 items");
+    AssertTrue(store.FindById(first.Id) is { IsPinned: true }, "Pinned item must survive eviction");
+
+    // Delete one item
+    var newestId = store.Items[0].Id;
+    AssertTrue(store.Delete(newestId), "Delete should succeed");
+    AssertEqual(19, store.Items.Count);
+
+    // Clear unpinned leaves only pinned items
+    var removed = store.ClearUnpinned();
+    AssertEqual(18, removed, "Should remove all 18 unpinned items");
+    AssertEqual(1, store.Items.Count);
+    AssertEqual(first.Id, store.Items[0].Id);
+});
+
+Run("HardwareHudViewModel: external volume/mic change morphs HUD for 1.8s and resets on rapid events", () =>
+{
+    ManualTimer? hudTimer = null;
+    using var vm = new HardwareHudViewModel(
+        audioControl: null,
+        dispatch: a => a(),
+        timerFactory: () =>
+        {
+            hudTimer = new ManualTimer();
+            return hudTimer;
+        });
+
+    AssertTrue(!vm.IsTransientHudVisible, "HUD starts hidden");
+
+    vm.TriggerExternalHud(new ExternalHudEvent(HudNotificationKind.Volume, VolumePercent: 64, IsMuted: false));
+    AssertTrue(vm.IsTransientHudVisible, "Volume event shows transient HUD");
+    AssertTrue(vm.IsVolumeHud, "Kind should be Volume");
+    AssertEqual("64%", vm.TransientHudLabel);
+    AssertEqual(TimeSpan.FromMilliseconds(1800), hudTimer!.LastInterval, "HUD duration must be 1.8s");
+
+    // External mic mute updates HUD and restarts timer
+    vm.TriggerExternalHud(new ExternalHudEvent(HudNotificationKind.Microphone, VolumePercent: 64, IsMuted: true));
+    AssertTrue(vm.IsTransientHudVisible, "HUD must remain visible on rapid mic event");
+    AssertTrue(vm.IsMicHud, "Kind should switch to Microphone");
+    AssertEqual("Mic Muted", vm.TransientHudLabel);
+    AssertTrue(hudTimer.IsRunning, "Timer should be running after rapid update");
+
+    // Timer expires -> HUD hides
+    hudTimer.Trigger();
+    AssertTrue(!vm.IsTransientHudVisible, "HUD must hide after 1.8s");
+});
+
+Run("MarqueeTextBlock.ComputeMetrics: static when text fits, exact overflow scroll when overflowing", () =>
+{
+    var fitting = MarqueeTextBlock.ComputeMetrics(textWidth: 110, viewportWidth: 140, scrollSpeed: 28, startPauseSeconds: 1.5, endPauseSeconds: 1.5);
+    AssertTrue(!fitting.ShouldScroll, "Fitting text must not animate");
+    AssertEqual(0.0, fitting.ScrollDistance);
+
+    var exact = MarqueeTextBlock.ComputeMetrics(textWidth: 140.5, viewportWidth: 140, scrollSpeed: 28, startPauseSeconds: 1.5, endPauseSeconds: 1.5);
+    AssertTrue(!exact.ShouldScroll, "Sub-pixel tolerance must stay static");
+
+    var overflowing = MarqueeTextBlock.ComputeMetrics(textWidth: 252, viewportWidth: 140, scrollSpeed: 28, startPauseSeconds: 1.5, endPauseSeconds: 1.5);
+    AssertTrue(overflowing.ShouldScroll, "Overflowing text must scroll");
+    AssertEqual(112.0, overflowing.ScrollDistance, "Scroll distance must equal textWidth - viewportWidth");
+    AssertEqual(TimeSpan.FromSeconds(1.5), overflowing.StartPause, "Start pause should be 1.5s");
+    AssertEqual(TimeSpan.FromSeconds(4.0), overflowing.ScrollDuration, "112px / 28px/s = 4s");
+    AssertEqual(TimeSpan.FromSeconds(1.5), overflowing.EndPause, "End pause should be 1.5s");
+});
+
+Run("IslandWindow: dynamic compact media width clamps [170..280] and triggers marquee only above max slot", () =>
+{
+    // Short title -> clamped to min 170, no marquee
+    AssertEqual(170.0, IslandWindow.ComputeCompactMediaWidth(30), "Short title clamps to 170");
+    AssertTrue(!IslandWindow.ShouldEnableCompactMarquee(30), "Short title must not marquee");
+
+    // Medium title -> exact natural width between 170 and 280, no marquee
+    var mediumTextWidth = 140.0;
+    var expectedMediumWidth = IslandWindow.CompactMediaChromeWidth + mediumTextWidth;
+    AssertEqual(expectedMediumWidth, IslandWindow.ComputeCompactMediaWidth(mediumTextWidth), "Medium title uses dynamic width");
+    AssertTrue(!IslandWindow.ShouldEnableCompactMarquee(mediumTextWidth), "Medium title fitting within 280 must not marquee");
+
+    // Long title -> clamped to max 280, marquee enabled
+    AssertEqual(280.0, IslandWindow.ComputeCompactMediaWidth(320), "Long title clamps to 280");
+    AssertTrue(IslandWindow.ShouldEnableCompactMarquee(320), "Long title exceeding max text slot must enable marquee");
+});
+
+Run("MarqueeTextBlock.ComputeStaticLeft: centers when CenterWhenStatic=true and left-aligns when false", () =>
+{
+    AssertEqual(35.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 70, viewportWidth: 140, centerWhenStatic: true), "Compact static title centers");
+    AssertEqual(0.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 70, viewportWidth: 140, centerWhenStatic: false), "Expanded static title left-aligns");
+    AssertEqual(0.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 70, viewportWidth: 140), "Default CenterWhenStatic is false");
+    AssertEqual(0.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 140, viewportWidth: 140, centerWhenStatic: true), "Exact fit sits at 0");
+    AssertEqual(0.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 200, viewportWidth: 140, centerWhenStatic: true), "Overflowing title sits at 0");
+    AssertEqual(0.0, MarqueeTextBlock.ComputeStaticLeft(textWidth: 50, viewportWidth: 0, centerWhenStatic: true), "Zero viewport returns 0");
+});
+
+Run("MediaService.IsTrackChange: fires only on real title/artist change with non-empty title", () =>
+{
+    var trackA = new MediaSnapshot(true, true, "Track A", "Artist 1", null, "Spotify");
+    var trackAPaused = trackA with { IsPlaying = false };
+    var trackB = new MediaSnapshot(true, true, "Track B", "Artist 1", null, "Spotify");
+    var trackACover = new MediaSnapshot(true, true, "Track A", "Artist 2", null, "Spotify");
+    var emptyTitle = new MediaSnapshot(true, true, "   ", "Artist 1", null, "Spotify");
+
+    AssertTrue(MediaService.IsTrackChange(MediaSnapshot.Empty, trackA), "Initial valid track counts as change");
+    AssertTrue(!MediaService.IsTrackChange(trackA, trackAPaused), "Play/pause toggle must not trigger track change");
+    AssertTrue(MediaService.IsTrackChange(trackA, trackB), "New title must trigger track change");
+    AssertTrue(MediaService.IsTrackChange(trackA, trackACover), "New artist must trigger track change");
+    AssertTrue(!MediaService.IsTrackChange(trackA, emptyTitle), "Empty title must be ignored");
+    AssertTrue(!MediaService.IsTrackChange(trackA, MediaSnapshot.Empty), "Cleared session must be ignored");
+});
+
+Run("HoverStateMachine: fullscreen track-change auto-peek lasts 2.5s, resets on skip, respects manual dwell-peek", () =>
+{
+    var timers = new List<ManualTimer>();
+    var nowMs = 0L;
+    var stateHistory = new List<IslandVisualState>();
+    using var sm = new HoverStateMachine(
+        () =>
+        {
+            var t = new ManualTimer();
+            timers.Add(t);
+            return t;
+        },
+        clock: () => TimeSpan.FromMilliseconds(nowMs));
+    sm.StateChanged += s => stateHistory.Add(s);
+
+    var passiveTimer = timers[2];
+
+    // Ignored while not fullscreen (Compact)
+    sm.TriggerFullscreenTrackPeek();
+    AssertEqual(IslandVisualState.Compact, sm.State, "Track peek ignored when already Compact");
+    AssertTrue(!passiveTimer.IsRunning, "Timer must not start when not fullscreen");
+
+    // Enter fullscreen -> Tucked
+    sm.SetFullscreen(true);
+    AssertEqual(IslandVisualState.Tucked, sm.State);
+    stateHistory.Clear();
+
+    // Track changes -> transitions Tucked -> PassivePeek for 2.5s
+    sm.TriggerFullscreenTrackPeek();
+    AssertEqual(IslandVisualState.PassivePeek, sm.State, "Should enter PassivePeek on track change");
+    AssertEqual(TimeSpan.FromMilliseconds(2500), passiveTimer.LastInterval, "Passive peek duration must be 2.5s");
+    AssertEqual(1, stateHistory.Count, "Single state transition");
+
+    // Rapid skip while peeking resets timer without re-transitioning
+    sm.TriggerFullscreenTrackPeek();
+    AssertEqual(IslandVisualState.PassivePeek, sm.State);
+    AssertEqual(1, stateHistory.Count, "Rapid skip must not stack transitions");
+    AssertTrue(passiveTimer.IsRunning, "Timer stays active after reset");
+
+    // Timer expires while fullscreen -> returns to Tucked
+    passiveTimer.Trigger();
+    AssertEqual(IslandVisualState.Tucked, sm.State, "Should return to Tucked after 2.5s");
+
+    // Manual dwell-to-peek during PassivePeek cancels timer and stays Expanded
+    sm.TriggerFullscreenTrackPeek();
+    AssertEqual(IslandVisualState.PassivePeek, sm.State);
+    sm.UpdateTuckHotzone(true);
+    nowMs = 350;
+    sm.UpdateTuckHotzone(true);
+    AssertEqual(IslandVisualState.Expanded, sm.State, "Dwell-to-peek upgrades PassivePeek to Expanded");
+    AssertTrue(!passiveTimer.IsRunning, "Manual expansion must stop passive peek timer");
+
+    // Track change while manually Expanded must NOT collapse Expanded
+    sm.TriggerFullscreenTrackPeek();
+    AssertEqual(IslandVisualState.Expanded, sm.State, "Track change must not override manual Expanded");
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");

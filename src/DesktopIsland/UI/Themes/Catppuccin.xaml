@@ -1,9 +1,11 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="IslandBackgroundBrush" Color="#EC1E1E2E" />
+    <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#CC26273A" />
     <SolidColorBrush x:Key="IslandBorderBrush" Color="#FF45475A" />
     <SolidColorBrush x:Key="IslandAccentBrush" Color="#FFCBA6F7" />
     <SolidColorBrush x:Key="IslandSecondaryAccentBrush" Color="#FF89B4FA" />
+    <SolidColorBrush x:Key="IslandDangerBrush" Color="#FFF38BA8" />
     <SolidColorBrush x:Key="IslandTextBrush" Color="#FFCDD6F4" />
     <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#FFA6ADC8" />
     <SolidColorBrush x:Key="TuckStripBrush" Color="#FFCBA6F7" />

@@ -13,6 +13,11 @@ public partial class App : Application
     private SettingsStore? _settingsStore;
     private MonitorService? _monitorService;
     private FullscreenMonitorService? _fullscreenService;
+    private MediaService? _mediaService;
+    private AudioVisualizerService? _audioVisualizerService;
+    private AudioControlService? _audioControlService;
+    private ClipboardService? _clipboardService;
+    private IslandShellViewModel? _shellViewModel;
     private WindowManager? _windowManager;
     private TrayService? _trayService;
     private SettingsWindow? _settingsWindow;
@@ -31,10 +36,30 @@ public partial class App : Application
 
         _monitorService = new MonitorService();
         _fullscreenService = new FullscreenMonitorService(_monitorService, Dispatcher);
-        _windowManager = new WindowManager(_monitorService, _fullscreenService, Dispatcher);
+
+        _mediaService = new MediaService();
+        _audioVisualizerService = new AudioVisualizerService(_mediaService, Dispatcher);
+        _audioControlService = new AudioControlService();
+        _clipboardService = new ClipboardService(Dispatcher);
+        _shellViewModel = new IslandShellViewModel(
+            _mediaService,
+            _audioVisualizerService,
+            _audioControlService,
+            _clipboardService,
+            Dispatcher);
+
+        _windowManager = new WindowManager(
+            _monitorService,
+            _fullscreenService,
+            _shellViewModel,
+            _clipboardService,
+            Dispatcher);
 
         _windowManager.ApplySettings(_settings);
         _fullscreenService.Start();
+        _mediaService.Start();
+        _audioVisualizerService.Start();
+        _audioControlService.Start();
 
         _trayService = new TrayService();
         _trayService.SetVisibleState(_settings.IsVisible);
@@ -48,6 +73,11 @@ public partial class App : Application
         _trayService?.Dispose();
         _fullscreenService?.Dispose();
         _windowManager?.Dispose();
+        _shellViewModel?.Dispose();
+        _clipboardService?.Dispose();
+        _audioVisualizerService?.Dispose();
+        _audioControlService?.Dispose();
+        _mediaService?.Dispose();
         _monitorService?.Dispose();
 
         base.OnExit(e);

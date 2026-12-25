@@ -8,19 +8,26 @@ public sealed class WindowManager : IDisposable
 {
     private readonly MonitorService _monitorService;
     private readonly FullscreenMonitorService _fullscreenService;
+    private readonly IslandShellViewModel _shellViewModel;
+    private readonly ClipboardService _clipboardService;
     private readonly Dispatcher _dispatcher;
     private readonly Dictionary<string, IslandWindow> _windows = new(StringComparer.OrdinalIgnoreCase);
 
     private AppSettings _settings = new();
+    private nint _clipboardHookedHwnd;
     private bool _disposed;
 
     public WindowManager(
         MonitorService monitorService,
         FullscreenMonitorService fullscreenService,
+        IslandShellViewModel shellViewModel,
+        ClipboardService clipboardService,
         Dispatcher dispatcher)
     {
         _monitorService = monitorService;
         _fullscreenService = fullscreenService;
+        _shellViewModel = shellViewModel;
+        _clipboardService = clipboardService;
         _dispatcher = dispatcher;
 
         _monitorService.MonitorsChanged += OnMonitorsChanged;
@@ -85,6 +92,7 @@ public sealed class WindowManager : IDisposable
         {
             if (_windows.Remove(device, out var window))
             {
+                DetachWindowEvents(window);
                 window.Close();
             }
         }
@@ -99,10 +107,73 @@ public sealed class WindowManager : IDisposable
                 continue;
             }
 
-            var island = new IslandWindow(monitor);
+            var island = new IslandWindow(monitor, _shellViewModel);
+            island.HandleInitialized += OnIslandHandleInitialized;
+            island.HandleClosing += OnIslandHandleClosing;
             _windows[monitor.DeviceName] = island;
             island.Show();
             island.SetFullscreenTucked(_fullscreenService.IsFullscreen(monitor.DeviceName));
+        }
+
+        EnsureClipboardListenerAttached();
+    }
+
+    private void OnIslandHandleInitialized(nint hwnd)
+    {
+        if (_disposed || hwnd == 0)
+        {
+            return;
+        }
+
+        if (_clipboardHookedHwnd == 0)
+        {
+            _clipboardHookedHwnd = hwnd;
+            _clipboardService.AttachWindow(hwnd);
+        }
+    }
+
+    private void OnIslandHandleClosing(nint hwnd)
+    {
+        if (hwnd == 0 || hwnd != _clipboardHookedHwnd)
+        {
+            return;
+        }
+
+        _clipboardService.DetachWindow(hwnd);
+        _clipboardHookedHwnd = 0;
+
+        if (!_disposed)
+        {
+            EnsureClipboardListenerAttached();
+        }
+    }
+
+    private void EnsureClipboardListenerAttached()
+    {
+        if (_disposed || _clipboardHookedHwnd != 0)
+        {
+            return;
+        }
+
+        foreach (var window in _windows.Values)
+        {
+            if (window.Handle != 0)
+            {
+                _clipboardHookedHwnd = window.Handle;
+                _clipboardService.AttachWindow(window.Handle);
+                return;
+            }
+        }
+    }
+
+    private void DetachWindowEvents(IslandWindow window)
+    {
+        window.HandleInitialized -= OnIslandHandleInitialized;
+        window.HandleClosing -= OnIslandHandleClosing;
+        if (window.Handle != 0 && window.Handle == _clipboardHookedHwnd)
+        {
+            _clipboardService.DetachWindow(window.Handle);
+            _clipboardHookedHwnd = 0;
         }
     }
 
@@ -144,6 +215,7 @@ public sealed class WindowManager : IDisposable
 
         foreach (var window in _windows.Values.ToArray())
         {
+            DetachWindowEvents(window);
             window.Close();
         }
 

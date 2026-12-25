@@ -13,6 +13,7 @@ internal static class NativeMethods
     public const long WS_EX_NOACTIVATE = 0x08000000L;
 
     public const int WM_MOUSEACTIVATE = 0x0021;
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
     public const int MA_NOACTIVATE = 3;
 
     public static readonly nint HWND_TOPMOST = new(-1);
@@ -288,4 +289,15 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AddClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RemoveClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetClipboardSequenceNumber();
 }
