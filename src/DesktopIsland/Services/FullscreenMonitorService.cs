@@ -114,14 +114,14 @@ public sealed class FullscreenMonitorService : IDisposable
             return;
         }
 
-        var snapshot = CaptureForegroundSnapshot();
+        var snapshot = FullscreenDetector.CaptureForegroundWindow();
         var monitors = _monitorService.Monitors;
         var activeDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var monitor in monitors)
         {
             activeDeviceNames.Add(monitor.DeviceName);
-            var isFullscreen = FullscreenEvaluator.IsFullscreenOnMonitor(
+            var isFullscreen = FullscreenDetector.IsFullscreenOnMonitor(
                 snapshot,
                 monitor,
                 _currentProcessId);
@@ -155,40 +155,6 @@ public sealed class FullscreenMonitorService : IDisposable
         }
 
         _dispatcher.BeginInvoke(DispatcherPriority.Background, EvaluateNow);
-    }
-
-    private static ForegroundWindowSnapshot? CaptureForegroundSnapshot()
-    {
-        var hwnd = NativeMethods.GetForegroundWindow();
-        if (hwnd == 0)
-        {
-            return null;
-        }
-
-        var shellHwnd = NativeMethods.GetShellWindow();
-        var desktopHwnd = NativeMethods.GetDesktopWindow();
-        var isShellOrDesktop = hwnd == shellHwnd || hwnd == desktopHwnd;
-
-        NativeMethods.GetWindowThreadProcessId(hwnd, out var processId);
-        var isVisible = NativeMethods.IsWindowVisible(hwnd);
-        var isMinimized = NativeMethods.IsIconic(hwnd);
-        var isCloaked = NativeMethods.IsWindowCloaked(hwnd);
-        var className = NativeMethods.GetWindowClassName(hwnd);
-
-        if (!NativeMethods.GetWindowRect(hwnd, out var rect))
-        {
-            return null;
-        }
-
-        return new ForegroundWindowSnapshot(
-            hwnd,
-            processId,
-            className,
-            new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom),
-            isVisible,
-            isMinimized,
-            isCloaked,
-            isShellOrDesktop);
     }
 
     public void Dispose()

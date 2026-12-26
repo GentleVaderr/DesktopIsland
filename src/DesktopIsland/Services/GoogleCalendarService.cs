@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
 using Google.Apis.Auth.OAuth2.Flows;
@@ -33,7 +34,58 @@ public sealed record GoogleOAuthConfig(string ClientId, string ClientSecret)
 
         try
         {
-            var json = File.ReadAllText(filePath);
+            return TryParseJson(File.ReadAllText(filePath));
+        }
+        catch
+        {
+            // Invalid or unreadable config fails closed to NotConfigured.
+            return null;
+        }
+    }
+
+    public static GoogleOAuthConfig? TryLoadFromEmbeddedResource(
+        Assembly? assembly = null,
+        string resourceName = GoogleCalendarService.EmbeddedConfigResourceName)
+    {
+        try
+        {
+            var sourceAssembly = assembly ?? Assembly.GetExecutingAssembly();
+            using var stream = sourceAssembly.GetManifestResourceStream(resourceName);
+            return TryLoadFromStream(stream);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static GoogleOAuthConfig? TryLoadFromStream(Stream? stream)
+    {
+        if (stream is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var reader = new StreamReader(stream);
+            return TryParseJson(reader.ReadToEnd());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static GoogleOAuthConfig? TryParseJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
 
@@ -49,7 +101,7 @@ public sealed record GoogleOAuthConfig(string ClientId, string ClientSecret)
         }
         catch
         {
-            // Invalid or unreadable config fails closed to NotConfigured.
+            // Invalid JSON fails closed to NotConfigured.
         }
 
         return null;
@@ -126,6 +178,7 @@ public sealed record CalendarEventInfo(
 public sealed class GoogleCalendarService : IDisposable
 {
     public const string DefaultConfigFileName = "oauth.config.json";
+    public const string EmbeddedConfigResourceName = "DesktopIsland.oauth.config.json";
     private static readonly string[] Scopes = { CalendarService.Scope.CalendarEvents };
 
     private readonly DpapiDataStore _dataStore;
@@ -144,7 +197,8 @@ public sealed class GoogleCalendarService : IDisposable
     public GoogleCalendarService(
         string? oauthConfigPath = null,
         DpapiDataStore? dataStore = null,
-        string? baseDataDirectory = null)
+        string? baseDataDirectory = null,
+        bool? allowEmbeddedFallback = null)
     {
         var baseDir = baseDataDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -152,8 +206,15 @@ public sealed class GoogleCalendarService : IDisposable
             "GoogleCalendar");
         _dataStore = dataStore ?? new DpapiDataStore(Path.Combine(baseDir, "Tokens"));
 
-        var configPath = oauthConfigPath ?? Path.Combine(AppContext.BaseDirectory, DefaultConfigFileName);
-        _oauthConfig = GoogleOAuthConfig.TryLoadFromFile(configPath);
+        var externalPath = oauthConfigPath ?? Path.Combine(AppContext.BaseDirectory, DefaultConfigFileName);
+        var useEmbeddedFallback = allowEmbeddedFallback ?? (oauthConfigPath is null);
+
+        // 1. Prefer external oauth.config.json next to executable; 2. Fall back to embedded resource.
+        _oauthConfig = GoogleOAuthConfig.TryLoadFromFile(externalPath);
+        if (_oauthConfig is not { IsValid: true } && useEmbeddedFallback)
+        {
+            _oauthConfig = GoogleOAuthConfig.TryLoadFromEmbeddedResource();
+        }
 
         if (_oauthConfig is { IsValid: true })
         {

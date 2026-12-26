@@ -1289,6 +1289,110 @@ Run("AudioVisualizerService: SetSuspended pauses visualizer when island is tucke
     AssertTrue(!visualizer.IsSuspended, "Resumes suspension flag when untucked");
 });
 
+Run("GoogleCalendarService: embedded oauth.config.json fallback and external override order", () =>
+{
+    using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+        "{\"GoogleOAuth\":{\"ClientId\":\"stream-id.apps.googleusercontent.com\",\"ClientSecret\":\"stream-sec\"}}"));
+    var fromStream = GoogleOAuthConfig.TryLoadFromStream(stream);
+    AssertTrue(fromStream is not null && fromStream.IsValid, "Stream OAuth config parses cleanly");
+    AssertEqual("stream-id.apps.googleusercontent.com", fromStream!.ClientId);
+
+    var embeddedAvailable = typeof(GoogleCalendarService).Assembly
+        .GetManifestResourceStream(GoogleCalendarService.EmbeddedConfigResourceName) is not null;
+
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.OAuthEmbedTest.{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    try
+    {
+        var missingPath = Path.Combine(tempDir, "missing.oauth.config.json");
+        if (embeddedAvailable)
+        {
+            var embeddedCfg = GoogleOAuthConfig.TryLoadFromEmbeddedResource(typeof(GoogleCalendarService).Assembly);
+            AssertTrue(embeddedCfg is not null && embeddedCfg.IsValid, "Embedded DesktopIsland.oauth.config.json is valid");
+
+            using var fallbackSvc = new GoogleCalendarService(
+                oauthConfigPath: missingPath,
+                baseDataDirectory: tempDir,
+                allowEmbeddedFallback: true);
+            AssertTrue(fallbackSvc.IsConfigured, "Falls back to embedded resource when external oauth.config.json is absent");
+            AssertEqual(CalendarConnectionState.Disconnected, fallbackSvc.State, "Ready to connect using embedded OAuth");
+        }
+
+        // External file overrides embedded resource when present
+        var externalPath = Path.Combine(tempDir, "oauth.config.json");
+        File.WriteAllText(externalPath, "{\"GoogleOAuth\":{\"ClientId\":\"ext-override.apps.googleusercontent.com\",\"ClientSecret\":\"ext-sec\"}}");
+        var extCfg = GoogleOAuthConfig.TryLoadFromFile(externalPath);
+        AssertEqual("ext-override.apps.googleusercontent.com", extCfg?.ClientId, "External config takes precedence");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("FullscreenDetector: 8px physical tolerance, MonitorFromWindow scoping, live monitor bounds, and optional D3D fallback", () =>
+{
+    var mon1 = new MonitorInfo(@"\\.\DISPLAY1", "Display 1", new PixelRect(0, 0, 3840, 2160), new PixelRect(0, 0, 3840, 2100), 144, 144, true);
+    var mon2 = new MonitorInfo(@"\\.\DISPLAY2", "Display 2", new PixelRect(3840, 0, 5760, 1080), new PixelRect(3840, 0, 5760, 1040), 96, 96, false);
+
+    const uint selfPid = 1000;
+    const uint appPid = 2000;
+
+    // 1. Borderless/YouTube fullscreen within 8px physical tolerance on high-DPI Display 1 (without D3D flag)
+    var videoSnap = new ForegroundWindowSnapshot(
+        Handle: 501,
+        ProcessId: appPid,
+        ClassName: "Chrome_WidgetWin_1",
+        RectPx: new PixelRect(6, 4, 3834, 2154),
+        IsVisible: true,
+        IsMinimized: false,
+        IsCloaked: false,
+        IsShellOrDesktop: false,
+        MonitorDeviceName: mon1.DeviceName,
+        MonitorBoundsPx: mon1.BoundsPx,
+        IsD3DFullscreenFallback: false);
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitor(videoSnap, mon1, selfPid), "Fullscreen within 8px tolerance detected on Display 1");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitor(videoSnap, mon2, selfPid), "Fullscreen on Display 1 must never tuck Display 2");
+
+    // 2. Dynamic game resolution switch: live MonitorBoundsPx is 1920x1080 while cached MonitorInfo is 3840x2160
+    var scaledGameSnap = new ForegroundWindowSnapshot(
+        Handle: 502,
+        ProcessId: appPid,
+        ClassName: "UnrealWindow",
+        RectPx: new PixelRect(0, 0, 1920, 1080),
+        IsVisible: true,
+        IsMinimized: false,
+        IsCloaked: false,
+        IsShellOrDesktop: false,
+        MonitorDeviceName: mon1.DeviceName,
+        MonitorBoundsPx: new PixelRect(0, 0, 1920, 1080),
+        IsD3DFullscreenFallback: false);
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitor(scaledGameSnap, mon1, selfPid), "Live GetMonitorInfo bounds match scaled fullscreen game");
+
+    // 3. Optional SHQueryUserNotificationState (QUNS_RUNNING_D3D_FULL_SCREEN) fallback on foreground monitor only
+    var d3dFallbackSnap = new ForegroundWindowSnapshot(
+        Handle: 503,
+        ProcessId: appPid,
+        ClassName: "Direct3DWindowClass",
+        RectPx: new PixelRect(0, 0, 0, 0),
+        IsVisible: true,
+        IsMinimized: false,
+        IsCloaked: false,
+        IsShellOrDesktop: false,
+        MonitorDeviceName: mon2.DeviceName,
+        MonitorBoundsPx: mon2.BoundsPx,
+        IsD3DFullscreenFallback: true);
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitor(d3dFallbackSnap, mon2, selfPid), "D3D fallback tucks foreground window's monitor");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitor(d3dFallbackSnap, mon1, selfPid), "D3D fallback does not tuck other monitors");
+
+    // 4. Shell window ignored even if D3D flag is set
+    var shellSnap = d3dFallbackSnap with { ClassName = "Shell_SecondaryTrayWnd" };
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitor(shellSnap, mon2, selfPid), "Shell classes remain excluded even with D3D fallback");
+});
+
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");
 return failures.Count == 0 ? 0 : 1;
 
