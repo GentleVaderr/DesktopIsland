@@ -32,6 +32,10 @@ public static class ThemeManager
             ?? DefaultTheme;
     }
 
+    public static string CurrentTheme { get; private set; } = DefaultTheme;
+
+    public static event Action<string>? ThemeChanged;
+
     public static void ApplyTheme(Application app, string? themeName)
     {
         var normalized = NormalizeThemeName(themeName);
@@ -41,5 +45,8 @@ public static class ThemeManager
         var merged = app.Resources.MergedDictionaries;
         merged.Clear();
         merged.Add(nextDictionary);
+
+        CurrentTheme = normalized;
+        ThemeChanged?.Invoke(normalized);
     }
 }

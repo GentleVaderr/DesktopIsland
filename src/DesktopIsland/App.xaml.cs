@@ -20,6 +20,7 @@ public partial class App : Application
     private NotesService? _notesService;
     private PomodoroService? _pomodoroService;
     private GoogleCalendarService? _googleCalendarService;
+    private VirtualPetService? _virtualPetService;
     private IslandShellViewModel? _shellViewModel;
     private WindowManager? _windowManager;
     private TrayService? _trayService;
@@ -55,6 +56,7 @@ public partial class App : Application
         _pomodoroService.ConfigChanged += OnPomodoroConfigChanged;
 
         _googleCalendarService = new GoogleCalendarService();
+        _virtualPetService = new VirtualPetService(_mediaService, Dispatcher);
 
         _shellViewModel = new IslandShellViewModel(
             _mediaService,
@@ -64,7 +66,9 @@ public partial class App : Application
             _notesService,
             _pomodoroService,
             _googleCalendarService,
+            _virtualPetService,
             Dispatcher);
+        _shellViewModel.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
 
         _windowManager = new WindowManager(
             _monitorService,
@@ -99,6 +103,7 @@ public partial class App : Application
         _fullscreenService?.Dispose();
         _windowManager?.Dispose();
         _shellViewModel?.Dispose();
+        _virtualPetService?.Dispose();
         _googleCalendarService?.Dispose();
         _pomodoroService?.Dispose();
         _clipboardService?.Dispose();
@@ -130,7 +135,7 @@ public partial class App : Application
 
     private void OnSettingsRequested()
     {
-        if (_monitorService is null || _windowManager is null || _googleCalendarService is null)
+        if (_monitorService is null || _windowManager is null || _googleCalendarService is null || _virtualPetService is null)
         {
             return;
         }
@@ -147,7 +152,7 @@ public partial class App : Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_monitorService, _googleCalendarService, _settings, OnSettingsUpdated);
+        _settingsWindow = new SettingsWindow(_monitorService, _googleCalendarService, _virtualPetService, _settings, OnSettingsUpdated);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -162,6 +167,7 @@ public partial class App : Application
     private void PersistAndApplySettings()
     {
         ThemeManager.ApplyTheme(this, _settings.Theme);
+        _shellViewModel?.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
         _windowManager?.ApplySettings(_settings);
         _trayService?.SetVisibleState(_settings.IsVisible);
         _settingsWindow?.RefreshState(_settings);

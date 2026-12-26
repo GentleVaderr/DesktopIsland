@@ -6,6 +6,7 @@
         xmlns:notes="clr-namespace:DesktopIsland.Modules.Notes"
         xmlns:pomo="clr-namespace:DesktopIsland.Modules.Pomodoro"
         xmlns:cal="clr-namespace:DesktopIsland.Modules.Calendar"
+        xmlns:pet="clr-namespace:DesktopIsland.Modules.VirtualPet"
         xmlns:controls="clr-namespace:DesktopIsland.UI.Controls"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -17,21 +18,23 @@
         Focusable="False"
         Width="500"
         Height="324"
+        FontFamily="{StaticResource TuiFontFamily}"
         RenderOptions.BitmapScalingMode="NearestNeighbor"
-        TextOptions.TextFormattingMode="Display">
+        TextOptions.TextFormattingMode="Display"
+        SnapsToDevicePixels="True">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
         <Style x:Key="ModuleTabButtonStyle" TargetType="Button">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource IslandBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource IslandMutedTextBrush}" />
             <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Height" Value="24" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="Margin" Value="2,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -40,8 +43,9 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="9"
-                                Padding="{TemplateBinding Padding}">
+                                CornerRadius="2"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -52,31 +56,9 @@
                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                 <Setter TargetName="Root" Property="Background" Value="{DynamicResource SettingsControlBrush}" />
                                 <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource IslandAccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource IslandTextBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource IslandAccentBrush}" />
                             </DataTrigger>
                         </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="CompactHudProgressStyle" TargetType="ProgressBar">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Minimum" Value="0" />
-            <Setter Property="Maximum" Value="100" />
-            <Setter Property="Height" Value="5" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ProgressBar">
-                        <Grid>
-                            <Border x:Name="PART_Track"
-                                    CornerRadius="2.5"
-                                    Background="{DynamicResource SettingsControlBrush}" />
-                            <Border x:Name="PART_Indicator"
-                                    HorizontalAlignment="Left"
-                                    CornerRadius="2.5"
-                                    Background="{DynamicResource IslandAccentBrush}" />
-                        </Grid>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -103,69 +85,91 @@
                     Width="180"
                     Height="32"
                     Margin="0,8,0,0"
-                    CornerRadius="16"
+                    CornerRadius="2"
                     BorderThickness="1"
                     Background="{DynamicResource IslandBackgroundBrush}"
                     BorderBrush="{DynamicResource IslandBorderBrush}"
                     SnapsToDevicePixels="True">
                 <Border.Effect>
-                    <DropShadowEffect BlurRadius="16"
-                                      ShadowDepth="3"
-                                      Opacity="0.42"
+                    <DropShadowEffect BlurRadius="12"
+                                      ShadowDepth="2"
+                                      Opacity="0.45"
                                       Color="#000000" />
                 </Border.Effect>
 
                 <Grid ClipToBounds="True">
                     <!-- Compact Pill Content (Idle / Pomodoro / Playing Media / Transient 1.8s Hardware HUD) -->
                     <Grid x:Name="CompactContent" Opacity="1">
-                        <!-- 1. Idle Pill -->
+                        <!-- 1a. Idle Pill (Default TUI Prompt) -->
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
-                                    Visibility="{Binding IsCompactIdle, Converter={StaticResource BoolToVis}}">
-                            <Ellipse Width="7"
-                                     Height="7"
-                                     Fill="{DynamicResource IslandAccentBrush}"
-                                     Margin="0,0,8,0"
-                                     VerticalAlignment="Center" />
+                                    Visibility="{Binding ShowCompactIdleDefault, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="&gt;_"
+                                       Foreground="{DynamicResource IslandAccentBrush}"
+                                       FontFamily="{StaticResource TuiFontFamily}"
+                                       FontSize="11.5"
+                                       FontWeight="Bold"
+                                       Margin="0,0,6,0"
+                                       VerticalAlignment="Center" />
                             <TextBlock Text="DesktopIsland"
                                        Foreground="{DynamicResource IslandTextBrush}"
-                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontSize="12"
+                                       FontFamily="{StaticResource TuiFontFamily}"
+                                       FontSize="11.5"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                         </StackPanel>
+
+                        <!-- 1b. Idle Pill (Minimal Borderless Roaming Tamagotchi Sprite) -->
+                        <Canvas ClipToBounds="True"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Stretch"
+                                Visibility="{Binding ShowCompactIdlePet, Converter={StaticResource BoolToVis}}">
+                            <Image Source="{Binding VirtualPet.CompactSprite}"
+                                   Width="22"
+                                   Height="22"
+                                   Canvas.Left="{Binding VirtualPet.CompactPetX}"
+                                   Canvas.Top="4"
+                                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                   SnapsToDevicePixels="True"
+                                   RenderTransformOrigin="0.5,0.5">
+                                <Image.RenderTransform>
+                                    <ScaleTransform ScaleX="{Binding VirtualPet.CompactFacingScaleX}" ScaleY="1" />
+                                </Image.RenderTransform>
+                            </Image>
+                        </Canvas>
 
                         <!-- 2. Standalone Compact Pomodoro Pill -->
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Visibility="{Binding IsCompactPomodoro, Converter={StaticResource BoolToVis}}">
-                            <Ellipse Width="7"
-                                     Height="7"
-                                     Margin="0,0,7,0"
-                                     VerticalAlignment="Center">
-                                <Ellipse.Style>
-                                    <Style TargetType="Ellipse">
-                                        <Setter Property="Fill" Value="{DynamicResource IslandAccentBrush}" />
+                            <TextBlock Text="■"
+                                       FontFamily="{StaticResource TuiFontFamily}"
+                                       FontSize="10"
+                                       Margin="0,0,6,0"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource IslandAccentBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Pomodoro.IsBreakPhase}" Value="True">
-                                                <Setter Property="Fill" Value="{DynamicResource IslandSecondaryAccentBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource IslandSecondaryAccentBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </Ellipse.Style>
-                            </Ellipse>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Text="{Binding Pomodoro.CountdownText}"
                                        Foreground="{DynamicResource IslandTextBrush}"
-                                       FontFamily="Consolas, Segoe UI"
-                                       FontSize="12.5"
+                                       FontFamily="{StaticResource TuiFontFamily}"
+                                       FontSize="12"
                                        FontWeight="Bold"
                                        VerticalAlignment="Center" />
                         </StackPanel>
 
-                        <!-- 3. Compact Media Pill (Circular Album Art + Auto-Scrolling Title + Optional Pomodoro Badge + Visualizer Bars) -->
-                        <Grid Margin="8,0,8,0"
+                        <!-- 3. Compact Media Pill (Sharp Album Art + Monospace Marquee + Optional Pomodoro Badge + Blocky Visualizer) -->
+                        <Grid Margin="7,0,7,0"
                               Visibility="{Binding IsCompactMedia, Converter={StaticResource BoolToVis}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -174,24 +178,29 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <Grid Grid.Column="0"
-                                  Width="22"
-                                  Height="22"
-                                  VerticalAlignment="Center">
-                                <Ellipse Fill="{DynamicResource SettingsControlBrush}" />
-                                <Ellipse Width="6"
-                                         Height="6"
-                                         Fill="{DynamicResource IslandAccentBrush}"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Center" />
-                                <Ellipse Visibility="{Binding Media.HasAlbumArt, Converter={StaticResource BoolToVis}}"
-                                         RenderOptions.BitmapScalingMode="HighQuality">
-                                    <Ellipse.Fill>
-                                        <ImageBrush ImageSource="{Binding Media.AlbumArt}"
-                                                    Stretch="UniformToFill" />
-                                    </Ellipse.Fill>
-                                </Ellipse>
-                            </Grid>
+                            <Border Grid.Column="0"
+                                    Width="22"
+                                    Height="22"
+                                    CornerRadius="1"
+                                    Background="{DynamicResource SettingsControlBrush}"
+                                    BorderBrush="{DynamicResource IslandBorderBrush}"
+                                    BorderThickness="1"
+                                    ClipToBounds="True"
+                                    VerticalAlignment="Center"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <TextBlock Text="♪"
+                                               Foreground="{DynamicResource IslandAccentBrush}"
+                                               FontFamily="{StaticResource TuiFontFamily}"
+                                               FontSize="11"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                    <Image Source="{Binding Media.AlbumArt}"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           Visibility="{Binding Media.HasAlbumArt, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                            </Border>
 
                             <controls:MarqueeTextBlock x:Name="CompactTitleMarquee"
                                                        Grid.Column="1"
@@ -199,16 +208,16 @@
                                                        CenterWhenStatic="True"
                                                        Margin="8,0,8,0"
                                                        Foreground="{DynamicResource IslandTextBrush}"
-                                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                                       FontSize="11.5"
+                                                       FontFamily="{StaticResource TuiFontFamily}"
+                                                       FontSize="11"
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center" />
 
-                            <!-- Coexisting Minimal Pomodoro Countdown Badge -->
+                            <!-- Coexisting Minimal TUI Pomodoro Countdown Badge -->
                             <Border Grid.Column="2"
                                     Margin="0,0,6,0"
-                                    Padding="5,1"
-                                    CornerRadius="7"
+                                    Padding="4,1"
+                                    CornerRadius="1"
                                     VerticalAlignment="Center"
                                     Background="{DynamicResource SettingsControlBrush}"
                                     BorderThickness="1"
@@ -225,8 +234,8 @@
                                 </Border.Style>
                                 <TextBlock Text="{Binding Pomodoro.CountdownText}"
                                            Foreground="{DynamicResource IslandTextBrush}"
-                                           FontFamily="Consolas, Segoe UI"
-                                           FontSize="10"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="9.5"
                                            FontWeight="Bold"
                                            VerticalAlignment="Center" />
                             </Border>
@@ -247,16 +256,16 @@
                                         <Border Width="2.5"
                                                 Height="{Binding BarHeight}"
                                                 Margin="1,0"
-                                                CornerRadius="1.2"
-                                                VerticalAlignment="Center"
+                                                CornerRadius="0"
+                                                VerticalAlignment="Bottom"
                                                 Background="{DynamicResource IslandAccentBrush}" />
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </Grid>
 
-                        <!-- 4. Transient 1.8s Hardware HUD Morph (External Volume / Mic Change) -->
-                        <Grid Margin="12,0"
+                        <!-- 4. Transient 1.8s Hardware HUD Morph (Blocky TUI Volume / Mic Indicator) -->
+                        <Grid Margin="10,0"
                               Visibility="{Binding IsCompactHud, Converter={StaticResource BoolToVis}}">
                             <!-- Volume HUD -->
                             <Grid Visibility="{Binding HardwareHud.IsVolumeHud, Converter={StaticResource BoolToVis}}">
@@ -266,28 +275,29 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <Grid Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <Path Data="M1,5 L4,5 L8,2 L8,12 L4,9 L1,9 Z"
-                                          Fill="{DynamicResource IslandAccentBrush}" />
-                                    <Path Data="M10,4.5 L13.5,9.5 M13.5,4.5 L10,9.5"
-                                          Stroke="{DynamicResource IslandDangerBrush}"
-                                          StrokeThickness="1.5"
-                                          StrokeStartLineCap="Round"
-                                          StrokeEndLineCap="Round"
-                                          Visibility="{Binding HardwareHud.TransientHudMuted, Converter={StaticResource BoolToVis}}" />
-                                </Grid>
+                                <TextBlock Grid.Column="0"
+                                           Text="SES"
+                                           Margin="0,0,7,0"
+                                           Foreground="{DynamicResource IslandAccentBrush}"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center" />
 
-                                <ProgressBar Grid.Column="1"
-                                             Style="{StaticResource CompactHudProgressStyle}"
-                                             Value="{Binding HardwareHud.TransientHudVolume, Mode=OneWay}"
-                                             VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding HardwareHud.TransientHudBlockBar}"
+                                           Foreground="{DynamicResource IslandAccentBrush}"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="10.5"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
 
                                 <TextBlock Grid.Column="2"
                                            Text="{Binding HardwareHud.TransientHudLabel}"
-                                           Margin="8,0,0,0"
+                                           Margin="7,0,0,0"
                                            Foreground="{DynamicResource IslandTextBrush}"
-                                           FontFamily="Consolas, Segoe UI"
-                                           FontSize="11"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="10.5"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
                             </Grid>
@@ -297,34 +307,36 @@
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
                                         Visibility="{Binding HardwareHud.IsMicHud, Converter={StaticResource BoolToVis}}">
-                                <Ellipse Width="8"
-                                         Height="8"
-                                         Margin="0,0,8,0"
-                                         VerticalAlignment="Center">
-                                    <Ellipse.Style>
-                                        <Style TargetType="Ellipse">
-                                            <Setter Property="Fill" Value="{DynamicResource IslandAccentBrush}" />
+                                <TextBlock Text="[■]"
+                                           Margin="0,0,7,0"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="10.5"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource IslandAccentBrush}" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding HardwareHud.TransientHudMuted}" Value="True">
-                                                    <Setter Property="Fill" Value="{DynamicResource IslandDangerBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource IslandDangerBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Ellipse.Style>
-                                </Ellipse>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <TextBlock Text="{Binding HardwareHud.TransientHudLabel}"
                                            Foreground="{DynamicResource IslandTextBrush}"
-                                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                                           FontSize="12"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="11"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
                             </StackPanel>
                         </Grid>
                     </Grid>
 
-                    <!-- Expanded Interactive Module Shell -->
+                    <!-- Expanded Interactive TUI Module Shell -->
                     <Grid x:Name="ExpandedContent"
-                          Margin="14,11,14,12"
+                          Margin="10,8,10,9"
                           Opacity="0"
                           Visibility="Collapsed">
                         <Grid.RowDefinitions>
@@ -332,9 +344,9 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <!-- Navigation / Module Switcher Pill Bar -->
+                        <!-- Top TUI Icon-Only Navigation Bar -->
                         <ItemsControl Grid.Row="0"
-                                      Margin="0,0,0,9"
+                                      Margin="0,0,0,6"
                                       HorizontalAlignment="Center"
                                       ItemsSource="{Binding Tabs}"
                                       Focusable="False">
@@ -355,8 +367,8 @@
                                               StrokeStartLineCap="Round"
                                               StrokeEndLineCap="Round"
                                               StrokeLineJoin="Round"
-                                              Width="14"
-                                              Height="14"
+                                              Width="13"
+                                              Height="13"
                                               Stretch="Uniform"
                                               HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
@@ -365,26 +377,51 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- Active Module Surface -->
+                        <!-- Framed TUI Module Container with Inset Bracketed Header Cut into Top Border -->
                         <Grid Grid.Row="1">
-                            <media:MediaView x:Name="ExpandedMediaView"
-                                             DataContext="{Binding Media}"
-                                             Visibility="{Binding DataContext.IsMediaTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                            <clip:ClipboardView DataContext="{Binding Clipboard}"
-                                                Visibility="{Binding DataContext.IsClipboardTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                            <notes:NotesView DataContext="{Binding Notes}"
-                                             Visibility="{Binding DataContext.IsNotesTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                            <pomo:PomodoroView DataContext="{Binding Pomodoro}"
-                                               Visibility="{Binding DataContext.IsPomodoroTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
-                            <cal:CalendarView DataContext="{Binding Calendar}"
-                                              Visibility="{Binding DataContext.IsCalendarTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                            <Border Margin="0,6,0,0"
+                                    CornerRadius="2"
+                                    BorderThickness="1"
+                                    BorderBrush="{DynamicResource IslandBorderBrush}"
+                                    Background="{DynamicResource IslandSurfaceBrush}"
+                                    Padding="9,10,9,8"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <media:MediaView x:Name="ExpandedMediaView"
+                                                     DataContext="{Binding Media}"
+                                                     Visibility="{Binding DataContext.IsMediaTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <clip:ClipboardView DataContext="{Binding Clipboard}"
+                                                        Visibility="{Binding DataContext.IsClipboardTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <notes:NotesView DataContext="{Binding Notes}"
+                                                     Visibility="{Binding DataContext.IsNotesTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <pomo:PomodoroView DataContext="{Binding Pomodoro}"
+                                                       Visibility="{Binding DataContext.IsPomodoroTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <cal:CalendarView DataContext="{Binding Calendar}"
+                                                      Visibility="{Binding DataContext.IsCalendarTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <pet:VirtualPetView DataContext="{Binding VirtualPet}"
+                                                        Visibility="{Binding DataContext.IsVirtualPetTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                            </Border>
+
+                            <!-- Inset Bracketed Section Header Cut into Top Border Line -->
+                            <Border HorizontalAlignment="Left"
+                                    VerticalAlignment="Top"
+                                    Margin="10,0,0,0"
+                                    Padding="4,0"
+                                    Background="{DynamicResource IslandBackgroundBrush}">
+                                <TextBlock Text="{Binding ActiveModuleHeader}"
+                                           Foreground="{DynamicResource IslandAccentBrush}"
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="9.5"
+                                           FontWeight="Bold" />
+                            </Border>
                         </Grid>
                     </Grid>
 
                     <!-- Tucked fullscreen top-edge bar indicator -->
                     <Border x:Name="TuckStrip"
                             Background="{DynamicResource TuckStripBrush}"
-                            CornerRadius="0,0,4,4"
+                            CornerRadius="0,0,2,2"
                             Opacity="0"
                             Visibility="Collapsed" />
 
@@ -392,7 +429,7 @@
                     <Border x:Name="CompletionPulseBorder"
                             BorderBrush="{DynamicResource IslandAccentBrush}"
                             BorderThickness="2"
-                            CornerRadius="17"
+                            CornerRadius="2"
                             Opacity="0"
                             IsHitTestVisible="False" />
                 </Grid>

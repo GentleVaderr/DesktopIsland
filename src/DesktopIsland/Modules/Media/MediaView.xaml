@@ -3,81 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:DesktopIsland.UI.Controls"
              xmlns:hud="clr-namespace:DesktopIsland.Modules.HardwareHud"
-             Focusable="False">
-    <UserControl.Resources>
-        <Style x:Key="TransportButtonStyle" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Background" Value="{DynamicResource SettingsControlBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource IslandBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{DynamicResource IslandTextBrush}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="SnapsToDevicePixels" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="False">
-                            <Ellipse x:Name="CircleBg"
-                                     Fill="{TemplateBinding Background}"
-                                     Stroke="{TemplateBinding BorderBrush}"
-                                     StrokeThickness="1"
-                                     SnapsToDevicePixels="False" />
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CircleBg" Property="Fill" Value="{DynamicResource SettingsControlHoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.82" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="PlayPauseButtonStyle" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Width" Value="34" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Background" Value="{DynamicResource IslandAccentBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Foreground" Value="#FF11131A" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="SnapsToDevicePixels" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="False">
-                            <Ellipse x:Name="CircleBg"
-                                     Fill="{TemplateBinding Background}"
-                                     StrokeThickness="0"
-                                     SnapsToDevicePixels="False" />
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CircleBg" Property="Opacity" Value="0.88" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CircleBg" Property="Opacity" Value="0.76" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </UserControl.Resources>
-
+             Focusable="False"
+             FontFamily="{StaticResource TuiFontFamily}"
+             SnapsToDevicePixels="True">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -85,143 +13,121 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Track Info + Transport -->
+        <!-- Track Info + TUI Transport Controls -->
         <Grid Grid.Row="0">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="52" />
+                <ColumnDefinition Width="48" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- Album Art -->
+            <!-- Crisp Framed Album Art -->
             <Border Grid.Column="0"
-                    Width="52"
-                    Height="52"
-                    CornerRadius="10"
+                    Width="48"
+                    Height="48"
+                    CornerRadius="2"
                     Background="{DynamicResource SettingsControlBrush}"
                     BorderBrush="{DynamicResource IslandBorderBrush}"
                     BorderThickness="1"
                     ClipToBounds="True">
                 <Grid>
-                    <Path Data="M11,3 L11,13.5 C10.4,13.1 9.6,12.8 8.7,12.8 C6.9,12.8 5.5,14 5.5,15.5 C5.5,17 6.9,18.2 8.7,18.2 C10.5,18.2 12,17 12,15.5 L12,6.5 L18,5.2 L18,11.5 C17.4,11.1 16.6,10.8 15.7,10.8 C13.9,10.8 12.5,12 12.5,13.5 C12.5,15 13.9,16.2 15.7,16.2 C17.5,16.2 19,15 19,13.5 L19,1.8 Z"
-                          Fill="{DynamicResource IslandMutedTextBrush}"
-                          Width="20"
-                          Height="20"
-                          Stretch="Uniform"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center" />
+                    <TextBlock Text="♪"
+                               Foreground="{DynamicResource IslandMutedTextBrush}"
+                               FontSize="16"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center" />
                     <Image Source="{Binding AlbumArt}"
                            Stretch="UniformToFill"
                            RenderOptions.BitmapScalingMode="HighQuality" />
                 </Grid>
             </Border>
 
-            <!-- Title & Artist -->
+            <!-- Title, Artist & Status Badge -->
             <StackPanel Grid.Column="1"
-                        Margin="10,0,8,0"
+                        Margin="9,0,8,0"
                         VerticalAlignment="Center">
                 <controls:MarqueeTextBlock x:Name="ExpandedTitleMarquee"
                                            Text="{Binding Title}"
                                            CenterWhenStatic="False"
                                            IsActive="{Binding IsExpandedActive, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                            Foreground="{DynamicResource IslandTextBrush}"
-                                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                                           FontSize="13"
-                                           FontWeight="SemiBold" />
+                                           FontFamily="{StaticResource TuiFontFamily}"
+                                           FontSize="11.5"
+                                           FontWeight="Bold" />
                 <TextBlock Text="{Binding Artist}"
                            Foreground="{DynamicResource IslandMutedTextBrush}"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                           FontSize="11.5"
-                           Margin="0,2,0,0"
+                           FontSize="10"
+                           Margin="0,2,0,3"
                            TextTrimming="CharacterEllipsis" />
+                <TextBlock FontSize="9" FontWeight="Bold">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="[ ■ BEKLİYOR ]" />
+                            <Setter Property="Foreground" Value="{DynamicResource IslandMutedTextBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                    <Setter Property="Text" Value="[ ▶ OYNATIYOR ]" />
+                                    <Setter Property="Foreground" Value="{DynamicResource IslandAccentBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
             </StackPanel>
 
-            <!-- Transport Buttons -->
+            <!-- Crisp TUI Transport Buttons -->
             <StackPanel Grid.Column="2"
                         Orientation="Horizontal"
                         VerticalAlignment="Center">
-                <Button Style="{StaticResource TransportButtonStyle}"
+                <Button Style="{StaticResource TuiButtonStyle}"
+                        Width="30"
+                        Height="28"
                         Command="{Binding PreviousCommand}"
                         IsEnabled="{Binding HasSession}"
                         ToolTip="Önceki">
-                    <Path Data="M0,0 L2,0 L2,10 L0,10 Z M9,0 L3,5 L9,10 Z"
-                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                          Width="10"
-                          Height="10"
-                          Stretch="Uniform" />
+                    <TextBlock Text="|◀" FontSize="10" FontWeight="Bold" />
                 </Button>
 
-                <Button Style="{StaticResource PlayPauseButtonStyle}"
-                        Margin="6,0"
+                <Button Style="{StaticResource TuiAccentButtonStyle}"
+                        Width="34"
+                        Height="28"
+                        Margin="4,0"
                         Command="{Binding TogglePlayPauseCommand}"
                         IsEnabled="{Binding HasSession}"
                         ToolTip="Oynat / Duraklat">
-                    <Grid Width="12" Height="12" SnapsToDevicePixels="False">
-                        <!-- Play Icon (+1px optical X offset) -->
-                        <Path Data="M1.5,0.5 L10.5,6 L1.5,11.5 Z"
-                              Margin="1,0,0,0"
-                              Stretch="Uniform"
-                              Width="10"
-                              Height="11"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              SnapsToDevicePixels="False"
-                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                            <Path.Style>
-                                <Style TargetType="Path">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsPlaying}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Path.Style>
-                        </Path>
-                        <!-- Pause Icon -->
-                        <Path Data="M1.5,0.5 L4.2,0.5 L4.2,11.5 L1.5,11.5 Z M7.8,0.5 L10.5,0.5 L10.5,11.5 L7.8,11.5 Z"
-                              Stretch="Uniform"
-                              Width="10"
-                              Height="11"
-                              HorizontalAlignment="Center"
-                              VerticalAlignment="Center"
-                              SnapsToDevicePixels="False"
-                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
-                            <Path.Style>
-                                <Style TargetType="Path">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsPlaying}" Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Path.Style>
-                        </Path>
-                    </Grid>
+                    <TextBlock FontSize="11" FontWeight="Bold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="▶" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                                        <Setter Property="Text" Value="||" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Button>
 
-                <Button Style="{StaticResource TransportButtonStyle}"
+                <Button Style="{StaticResource TuiButtonStyle}"
+                        Width="30"
+                        Height="28"
                         Command="{Binding NextCommand}"
                         IsEnabled="{Binding HasSession}"
                         ToolTip="Sonraki">
-                    <Path Data="M0,0 L6,5 L0,10 Z M7,0 L9,0 L9,10 L7,10 Z"
-                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                          Width="10"
-                          Height="10"
-                          Stretch="Uniform" />
+                    <TextBlock Text="▶|" FontSize="10" FontWeight="Bold" />
                 </Button>
             </StackPanel>
         </Grid>
 
-        <!-- 12-Band Real-Time FFT Visualizer (fills remaining vertical space) -->
+        <!-- 12-Band Blocky Terminal FFT Visualizer -->
         <Border Grid.Row="1"
-                Margin="0,10,0,10"
-                Padding="10,8"
-                MinHeight="44"
+                Margin="0,8,0,8"
+                Padding="8,6"
+                MinHeight="40"
                 VerticalAlignment="Stretch"
-                CornerRadius="10"
-                Background="{DynamicResource IslandSurfaceBrush}"
+                CornerRadius="2"
+                Background="{DynamicResource IslandBackgroundBrush}"
                 BorderBrush="{DynamicResource IslandBorderBrush}"
                 BorderThickness="1">
             <Grid x:Name="VisualizerHost"
@@ -239,9 +145,9 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Width="16"
+                            <Border Width="14"
                                     Height="{Binding BarHeight}"
-                                    CornerRadius="3"
+                                    CornerRadius="0"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom"
                                     Background="{DynamicResource IslandAccentBrush}"
@@ -252,7 +158,7 @@
             </Grid>
         </Border>
 
-        <!-- Hardware Audio & Mic HUD Controls -->
+        <!-- Hardware Audio & Mic TUI Controls -->
         <hud:HardwareHudView Grid.Row="2" DataContext="{Binding HardwareHud}" />
     </Grid>
 </UserControl>

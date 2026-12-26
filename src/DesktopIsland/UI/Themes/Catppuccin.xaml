@@ -1,18 +1,25 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="IslandBackgroundBrush" Color="#EC1E1E2E" />
-    <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#CC26273A" />
-    <SolidColorBrush x:Key="IslandBorderBrush" Color="#FF45475A" />
+    <SolidColorBrush x:Key="IslandBackgroundBrush" Color="#EE181825" />
+    <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#DD1E1E2E" />
+    <SolidColorBrush x:Key="IslandBorderBrush" Color="#FF585B70" />
     <SolidColorBrush x:Key="IslandAccentBrush" Color="#FFCBA6F7" />
     <SolidColorBrush x:Key="IslandSecondaryAccentBrush" Color="#FF89B4FA" />
     <SolidColorBrush x:Key="IslandDangerBrush" Color="#FFF38BA8" />
     <SolidColorBrush x:Key="IslandTextBrush" Color="#FFCDD6F4" />
-    <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#FFA6ADC8" />
+    <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#FF9399B2" />
     <SolidColorBrush x:Key="TuckStripBrush" Color="#FFCBA6F7" />
 
-    <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="#FF181825" />
-    <SolidColorBrush x:Key="SettingsCardBrush" Color="#FF1E1E2E" />
-    <SolidColorBrush x:Key="SettingsControlBrush" Color="#FF313244" />
-    <SolidColorBrush x:Key="SettingsControlHoverBrush" Color="#FF45475A" />
-    <SolidColorBrush x:Key="SettingsBorderBrush" Color="#FF45475A" />
+    <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="#FF11111B" />
+    <SolidColorBrush x:Key="SettingsCardBrush" Color="#FF181825" />
+    <SolidColorBrush x:Key="SettingsControlBrush" Color="#FF2B2C3E" />
+    <SolidColorBrush x:Key="SettingsControlHoverBrush" Color="#FF3E4059" />
+    <SolidColorBrush x:Key="SettingsBorderBrush" Color="#FF585B70" />
+
+    <!-- Tamagotchi Dot-Matrix LCD Palette (Catppuccin Lavender) -->
+    <SolidColorBrush x:Key="LcdBackgroundBrush" Color="#FF1B1B2B" />
+    <SolidColorBrush x:Key="LcdGridBrush" Color="#20CBA6F7" />
+    <SolidColorBrush x:Key="LcdPixelBrush" Color="#FFD9BDFB" />
+    <SolidColorBrush x:Key="LcdPixelMutedBrush" Color="#FF585B70" />
+    <SolidColorBrush x:Key="LcdBorderBrush" Color="#FF6C7086" />
 </ResourceDictionary>

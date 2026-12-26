@@ -1,68 +1,11 @@
 <UserControl x:Class="DesktopIsland.Modules.Calendar.CalendarView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Focusable="False">
+             Focusable="False"
+             FontFamily="{StaticResource TuiFontFamily}"
+             SnapsToDevicePixels="True">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
-
-        <Style x:Key="CalSmallButtonStyle" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Background" Value="{DynamicResource SettingsControlBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource IslandBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{DynamicResource IslandTextBrush}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="CalAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource CalSmallButtonStyle}">
-            <Setter Property="Background" Value="{DynamicResource IslandAccentBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource IslandAccentBrush}" />
-            <Setter Property="Foreground" Value="#FF11131A" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.88" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.4" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
 
         <Style x:Key="CalDayButtonStyle" TargetType="Button">
             <Setter Property="Focusable" Value="False" />
@@ -70,8 +13,9 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource IslandTextBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource TuiFontFamily}" />
             <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Height" Value="21" />
+            <Setter Property="Height" Value="20" />
             <Setter Property="Margin" Value="0.5" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -80,26 +24,26 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="5">
+                                CornerRadius="1"
+                                SnapsToDevicePixels="True">
                             <Grid>
                                 <TextBlock Text="{Binding DayNumberText}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
                                            Margin="0,-2,0,0"
-                                           FontFamily="Consolas, Segoe UI"
-                                           FontSize="9.5" />
-                                <Ellipse Width="3.5"
-                                         Height="3.5"
-                                         HorizontalAlignment="Center"
-                                         VerticalAlignment="Bottom"
-                                         Margin="0,0,0,1.5"
-                                         Fill="{DynamicResource IslandAccentBrush}"
-                                         Visibility="{Binding HasEvents, Converter={StaticResource BoolToVis}}" />
+                                           FontSize="9" />
+                                <Rectangle Width="4"
+                                           Height="2"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Bottom"
+                                           Margin="0,0,0,1.5"
+                                           Fill="{DynamicResource IslandAccentBrush}"
+                                           Visibility="{Binding HasEvents, Converter={StaticResource BoolToVis}}" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsCurrentMonth}" Value="False">
-                                <Setter Property="Opacity" Value="0.35" />
+                                <Setter Property="Opacity" Value="0.32" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsToday}" Value="True">
                                 <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource IslandSecondaryAccentBrush}" />
@@ -123,89 +67,80 @@
             <Setter Property="CaretBrush" Value="{DynamicResource IslandAccentBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource IslandBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="6,3" />
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Padding" Value="5,2.5" />
+            <Setter Property="FontFamily" Value="{StaticResource TuiFontFamily}" />
+            <Setter Property="FontSize" Value="10" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
     </UserControl.Resources>
 
     <Grid>
         <!-- Disconnected / Connecting State -->
-        <Border CornerRadius="10"
-                Background="{DynamicResource IslandSurfaceBrush}"
+        <Border CornerRadius="2"
+                Background="{DynamicResource IslandBackgroundBrush}"
                 BorderBrush="{DynamicResource IslandBorderBrush}"
                 BorderThickness="1"
-                Padding="16"
+                Padding="14"
                 Visibility="{Binding IsNotConnected, Converter={StaticResource BoolToVis}}">
             <Grid>
-                <!-- Clean One-Click Sign In -->
                 <StackPanel HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Visibility="{Binding IsDisconnectedView, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="Google Takvim"
-                               Foreground="{DynamicResource IslandTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="14"
-                               FontWeight="SemiBold"
+                    <TextBlock Text="GOOGLE TAKVİM"
+                               Foreground="{DynamicResource IslandAccentBrush}"
+                               FontSize="12"
+                               FontWeight="Bold"
                                HorizontalAlignment="Center" />
 
                     <TextBlock Text="{Binding StatusMessage}"
-                               Margin="0,6,0,14"
+                               Margin="0,6,0,12"
                                Foreground="{DynamicResource IslandMutedTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="11"
+                               FontSize="10"
                                TextWrapping="Wrap"
                                TextAlignment="Center"
                                MaxWidth="340" />
 
-                    <Button Style="{StaticResource CalAccentButtonStyle}"
+                    <Button Style="{StaticResource TuiAccentButtonStyle}"
                             HorizontalAlignment="Center"
-                            Padding="16,7"
+                            Padding="12,5"
                             Command="{Binding ConnectCommand}">
-                        <TextBlock Text="Google ile Bağlan"
-                                   FontFamily="Segoe UI Variable Text, Segoe UI"
-                                   FontSize="11.5"
+                        <TextBlock Text="[ GOOGLE İLE BAĞLAN ]"
+                                   FontSize="10.5"
                                    FontWeight="Bold" />
                     </Button>
 
                     <TextBlock Text="OAuth 2.0 + PKCE · Windows DPAPI şifreli oturum"
-                               Margin="0,12,0,0"
+                               Margin="0,10,0,0"
                                Foreground="{DynamicResource IslandMutedTextBrush}"
-                               FontFamily="Consolas, Segoe UI"
-                               FontSize="9.5"
+                               FontSize="9"
                                HorizontalAlignment="Center"
                                Opacity="0.8" />
                 </StackPanel>
 
-                <!-- Waiting for Browser Sign-In -->
                 <StackPanel HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Visibility="{Binding IsConnecting, Converter={StaticResource BoolToVis}}">
                     <TextBlock Text="Tarayıcıda giriş bekleniyor..."
                                Foreground="{DynamicResource IslandTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="13"
-                               FontWeight="SemiBold"
+                               FontSize="11.5"
+                               FontWeight="Bold"
                                HorizontalAlignment="Center" />
 
-                    <TextBlock Text="Google hesabınızla giriş yaptıktan sonra bu pencere otomatik güncellenir"
-                               Margin="0,6,0,14"
+                    <TextBlock Text="Google hesabınızla giriş yaptıktan sonra pencere otomatik güncellenir"
+                               Margin="0,6,0,12"
                                Foreground="{DynamicResource IslandMutedTextBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="10.5"
+                               FontSize="10"
                                TextWrapping="Wrap"
                                TextAlignment="Center"
                                MaxWidth="320" />
 
-                    <Button Style="{StaticResource CalSmallButtonStyle}"
+                    <Button Style="{StaticResource TuiButtonStyle}"
                             HorizontalAlignment="Center"
-                            Padding="16,6"
+                            Padding="12,5"
                             Command="{Binding CancelConnectCommand}">
-                        <TextBlock Text="İptal"
-                                   FontFamily="Segoe UI Variable Text, Segoe UI"
-                                   FontSize="11"
-                                   FontWeight="SemiBold" />
+                        <TextBlock Text="[ İPTAL ]"
+                                   FontSize="10"
+                                   FontWeight="Bold" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -223,8 +158,8 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Month Navigation Header (shares exact 178px column width with monthly calendar card) -->
-            <Grid Grid.Row="0" Grid.Column="0" Margin="0,0,0,6">
+            <!-- Month Navigation Header -->
+            <Grid Grid.Row="0" Grid.Column="0" Margin="0,0,0,5">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -233,315 +168,309 @@
 
                 <Button Grid.Column="0"
                         Width="22"
-                        Height="22"
+                        Height="21"
                         Padding="0"
-                        Style="{StaticResource CalSmallButtonStyle}"
+                        Style="{StaticResource TuiButtonStyle}"
                         Command="{Binding PreviousMonthCommand}"
                         Content="‹"
-                        FontSize="12" />
+                        FontSize="11" />
 
                 <TextBlock Grid.Column="1"
                            Text="{Binding MonthHeaderText}"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            Foreground="{DynamicResource IslandTextBrush}"
-                           FontFamily="Segoe UI Variable Text, Segoe UI"
-                           FontSize="11.5"
-                           FontWeight="SemiBold"
+                           FontSize="10.5"
+                           FontWeight="Bold"
                            TextTrimming="CharacterEllipsis" />
 
                 <Button Grid.Column="2"
                         Width="22"
-                        Height="22"
+                        Height="21"
                         Padding="0"
-                        Style="{StaticResource CalSmallButtonStyle}"
+                        Style="{StaticResource TuiButtonStyle}"
                         Command="{Binding NextMonthCommand}"
                         Content="›"
-                        FontSize="12" />
+                        FontSize="11" />
             </Grid>
 
-            <!-- Right-Side Toolbar (aligned above agenda panel) -->
+            <!-- Right-Side Toolbar -->
             <StackPanel Grid.Row="0"
                         Grid.Column="2"
-                        Margin="0,0,0,6"
+                        Margin="0,0,0,5"
                         Orientation="Horizontal"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center">
-                <Border Margin="0,0,6,0"
-                        Padding="6,2"
-                        CornerRadius="6"
-                        Background="{DynamicResource SettingsControlBrush}"
+                <Border Margin="0,0,5,0"
+                        Padding="5,2"
+                        CornerRadius="2"
+                        Background="{DynamicResource IslandBackgroundBrush}"
+                        BorderBrush="{DynamicResource IslandBorderBrush}"
+                        BorderThickness="1"
                         ToolTip="{Binding ConnectedAccountLabel}">
                     <TextBlock Text="{Binding ConnectedAccountLabel}"
-                               MaxWidth="112"
+                               MaxWidth="106"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource IslandMutedTextBrush}"
-                               FontFamily="Consolas, Segoe UI"
-                               FontSize="9.5"
+                               FontSize="9"
                                VerticalAlignment="Center" />
                 </Border>
-                <Button Style="{StaticResource CalAccentButtonStyle}"
-                        Padding="8,3"
+                <Button Style="{StaticResource TuiAccentButtonStyle}"
+                        Padding="7,2.5"
                         Command="{Binding ToggleQuickAddCommand}">
-                    <TextBlock Text="+ Etkinlik Ekle" FontSize="10" FontWeight="Bold" />
+                    <TextBlock Text="[ + EKLE ]" FontSize="9.5" FontWeight="Bold" />
                 </Button>
-                <Button Style="{StaticResource CalSmallButtonStyle}"
-                        Margin="5,0,0,0"
-                        Padding="7,3"
+                <Button Style="{StaticResource TuiButtonStyle}"
+                        Margin="4,0,0,0"
+                        Padding="6,2.5"
                         Command="{Binding RefreshCommand}"
                         ToolTip="Yenile">
-                    <TextBlock Text="↻" FontSize="10.5" FontWeight="Bold" />
+                    <TextBlock Text="↻" FontSize="10" FontWeight="Bold" />
                 </Button>
             </StackPanel>
 
             <!-- Compact Monthly Grid -->
             <Border Grid.Row="1"
                     Grid.Column="0"
-                        CornerRadius="10"
-                        Background="{DynamicResource IslandSurfaceBrush}"
-                        BorderBrush="{DynamicResource IslandBorderBrush}"
-                        BorderThickness="1"
-                        Padding="6,5">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                    CornerRadius="2"
+                    Background="{DynamicResource IslandBackgroundBrush}"
+                    BorderBrush="{DynamicResource IslandBorderBrush}"
+                    BorderThickness="1"
+                    Padding="5,4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                        <UniformGrid Grid.Row="0" Columns="7" Margin="0,0,0,3">
-                            <TextBlock Text="Pzt" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Sal" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Çar" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Per" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Cum" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Cmt" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                            <TextBlock Text="Paz" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="SemiBold" />
-                        </UniformGrid>
+                    <UniformGrid Grid.Row="0" Columns="7" Margin="0,0,0,2">
+                        <TextBlock Text="Pt" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Sa" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Ça" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Pe" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Cu" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Ct" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                        <TextBlock Text="Pz" HorizontalAlignment="Center" Foreground="{DynamicResource IslandMutedTextBrush}" FontSize="8.5" FontWeight="Bold" />
+                    </UniformGrid>
 
-                        <ItemsControl Grid.Row="1" ItemsSource="{Binding DayCells}" Focusable="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="7" Rows="6" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Style="{StaticResource CalDayButtonStyle}"
-                                            Command="{Binding DataContext.SelectDateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                            CommandParameter="{Binding Date}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </Grid>
-                </Border>
+                    <ItemsControl Grid.Row="1" ItemsSource="{Binding DayCells}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Columns="7" Rows="6" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource CalDayButtonStyle}"
+                                        Command="{Binding DataContext.SelectDateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding Date}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
 
             <!-- Right Panel: Agenda List -->
             <Border Grid.Row="1"
                     Grid.Column="2"
-                        CornerRadius="10"
-                        Background="{DynamicResource IslandSurfaceBrush}"
-                        BorderBrush="{DynamicResource IslandBorderBrush}"
-                        BorderThickness="1"
-                        Padding="9,7"
-                        Visibility="{Binding IsAgendaVisible, Converter={StaticResource BoolToVis}}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                    CornerRadius="2"
+                    Background="{DynamicResource IslandBackgroundBrush}"
+                    BorderBrush="{DynamicResource IslandBorderBrush}"
+                    BorderThickness="1"
+                    Padding="8,6"
+                    Visibility="{Binding IsAgendaVisible, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
 
-                        <DockPanel Grid.Row="0" Margin="0,0,0,5" LastChildFill="False">
-                            <TextBlock Text="{Binding SelectedDateHeaderText}"
-                                       Foreground="{DynamicResource IslandAccentBrush}"
-                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                       FontSize="11"
-                                       FontWeight="SemiBold" />
-                            <TextBlock DockPanel.Dock="Right"
-                                       Text="{Binding StatusMessage}"
-                                       Foreground="{DynamicResource IslandMutedTextBrush}"
-                                       FontFamily="Consolas, Segoe UI"
-                                       FontSize="9"
-                                       VerticalAlignment="Center"
-                                       MaxWidth="115"
-                                       TextTrimming="CharacterEllipsis" />
-                        </DockPanel>
-
-                        <TextBlock Grid.Row="1"
-                                   Text="Etkinlik yok"
+                    <DockPanel Grid.Row="0" Margin="0,0,0,4" LastChildFill="False">
+                        <TextBlock Text="{Binding SelectedDateHeaderText}"
+                                   Foreground="{DynamicResource IslandAccentBrush}"
+                                   FontSize="10"
+                                   FontWeight="Bold" />
+                        <TextBlock DockPanel.Dock="Right"
+                                   Text="{Binding StatusMessage}"
                                    Foreground="{DynamicResource IslandMutedTextBrush}"
-                                   FontSize="11"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center">
+                                   FontSize="8.5"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="106"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+
+                    <TextBlock Grid.Row="1"
+                               Text="Etkinlik yok"
+                               Foreground="{DynamicResource IslandMutedTextBrush}"
+                               FontSize="10"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasSelectedDayEvents}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <ScrollViewer Grid.Row="1"
+                                  Focusable="False"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Visibility="{Binding HasSelectedDayEvents, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl ItemsSource="{Binding SelectedDayEvents}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Margin="0,0,0,4"
+                                            Padding="6,4"
+                                            CornerRadius="2"
+                                            Background="{DynamicResource SettingsControlBrush}"
+                                            BorderBrush="{DynamicResource IslandBorderBrush}"
+                                            BorderThickness="1">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}"
+                                                       Foreground="{DynamicResource IslandTextBrush}"
+                                                       FontSize="10"
+                                                       FontWeight="Bold"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding TimeRangeText}"
+                                                       Margin="0,1,0,0"
+                                                       Foreground="{DynamicResource IslandMutedTextBrush}"
+                                                       FontSize="9" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Right Panel: Quick-Add Event Form -->
+            <Border Grid.Row="1"
+                    Grid.Column="2"
+                    CornerRadius="2"
+                    Background="{DynamicResource IslandBackgroundBrush}"
+                    BorderBrush="{DynamicResource IslandAccentBrush}"
+                    BorderThickness="1"
+                    Padding="8,6"
+                    Visibility="{Binding IsQuickAddOpen, Converter={StaticResource BoolToVis}}">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0"
+                               Text="[ ETKİNLİK EKLE ]"
+                               Foreground="{DynamicResource IslandAccentBrush}"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Margin="0,0,0,4" />
+
+                    <Grid Grid.Row="1" Margin="0,0,0,4">
+                        <TextBox x:Name="QuickAddTitleBox"
+                                 Style="{StaticResource CalInputStyle}"
+                                 Text="{Binding QuickAddTitle, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="Başlık" />
+                        <TextBlock Text="Başlık"
+                                   Margin="7,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource IslandMutedTextBrush}"
+                                   FontSize="10"
+                                   IsHitTestVisible="False">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Setter Property="Visibility" Value="Collapsed" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasSelectedDayEvents}" Value="True">
-                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        <DataTrigger Binding="{Binding Text, ElementName=QuickAddTitleBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-
-                        <ScrollViewer Grid.Row="1"
-                                      Focusable="False"
-                                      VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      Visibility="{Binding HasSelectedDayEvents, Converter={StaticResource BoolToVis}}">
-                            <ItemsControl ItemsSource="{Binding SelectedDayEvents}" Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Margin="0,0,0,5"
-                                                Padding="7,5"
-                                                CornerRadius="7"
-                                                Background="{DynamicResource SettingsControlBrush}"
-                                                BorderBrush="{DynamicResource IslandBorderBrush}"
-                                                BorderThickness="1">
-                                            <StackPanel>
-                                                <TextBlock Text="{Binding Title}"
-                                                           Foreground="{DynamicResource IslandTextBrush}"
-                                                           FontSize="11"
-                                                           FontWeight="SemiBold"
-                                                           TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding TimeRangeText}"
-                                                           Margin="0,1,0,0"
-                                                           Foreground="{DynamicResource IslandMutedTextBrush}"
-                                                           FontFamily="Consolas, Segoe UI"
-                                                           FontSize="9.5" />
-                                            </StackPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
                     </Grid>
-                </Border>
 
-            <!-- Right Panel: Quick-Add Event Form -->
-            <Border Grid.Row="1"
-                    Grid.Column="2"
-                        CornerRadius="10"
-                        Background="{DynamicResource IslandSurfaceBrush}"
-                        BorderBrush="{DynamicResource IslandAccentBrush}"
-                        BorderThickness="1"
-                        Padding="9,7"
-                        Visibility="{Binding IsQuickAddOpen, Converter={StaticResource BoolToVis}}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                    <Grid Grid.Row="2" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="Tarih"
+                                   Foreground="{DynamicResource IslandMutedTextBrush}"
+                                   FontSize="9.5"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,5,0" />
+                        <TextBox Grid.Column="1"
+                                 Style="{StaticResource CalInputStyle}"
+                                 Text="{Binding QuickAddDate, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="YYYY-AA-GG" />
+                    </Grid>
 
-                        <TextBlock Grid.Row="0"
-                                   Text="Etkinlik Ekle"
-                                   Foreground="{DynamicResource IslandAccentBrush}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Margin="0,0,0,5" />
+                    <Grid Grid.Row="3" Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="5" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                        <Grid Grid.Row="1" Margin="0,0,0,5">
-                            <TextBox x:Name="QuickAddTitleBox"
-                                     Style="{StaticResource CalInputStyle}"
-                                     Text="{Binding QuickAddTitle, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="Başlık" />
-                            <TextBlock Text="Başlık"
-                                       Margin="8,0,0,0"
-                                       VerticalAlignment="Center"
+                        <DockPanel Grid.Column="0">
+                            <TextBlock Text="Baş."
                                        Foreground="{DynamicResource IslandMutedTextBrush}"
-                                       FontSize="10.5"
-                                       IsHitTestVisible="False">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Text, ElementName=QuickAddTitleBox}" Value="">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Grid>
+                                       FontSize="9"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,3,0" />
+                            <TextBox Style="{StaticResource CalInputStyle}"
+                                     Text="{Binding QuickAddStart, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="SS:dd" />
+                        </DockPanel>
 
-                        <Grid Grid.Row="2" Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0"
-                                       Text="Tarih"
+                        <DockPanel Grid.Column="2">
+                            <TextBlock Text="Bit."
                                        Foreground="{DynamicResource IslandMutedTextBrush}"
-                                       FontSize="10"
+                                       FontSize="9"
                                        VerticalAlignment="Center"
-                                       Margin="0,0,6,0" />
-                            <TextBox Grid.Column="1"
-                                     Style="{StaticResource CalInputStyle}"
-                                     Text="{Binding QuickAddDate, UpdateSourceTrigger=PropertyChanged}"
-                                     FontFamily="Consolas, Segoe UI"
-                                     ToolTip="YYYY-AA-GG" />
-                        </Grid>
-
-                        <Grid Grid.Row="3" Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="6" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <DockPanel Grid.Column="0">
-                                <TextBlock Text="Başlangıç"
-                                           Foreground="{DynamicResource IslandMutedTextBrush}"
-                                           FontSize="9"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,4,0" />
-                                <TextBox Style="{StaticResource CalInputStyle}"
-                                         Text="{Binding QuickAddStart, UpdateSourceTrigger=PropertyChanged}"
-                                         FontFamily="Consolas, Segoe UI"
-                                         ToolTip="SS:dd" />
-                            </DockPanel>
-
-                            <DockPanel Grid.Column="2">
-                                <TextBlock Text="Bitiş"
-                                           Foreground="{DynamicResource IslandMutedTextBrush}"
-                                           FontSize="9"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,4,0" />
-                                <TextBox Style="{StaticResource CalInputStyle}"
-                                         Text="{Binding QuickAddEnd, UpdateSourceTrigger=PropertyChanged}"
-                                         FontFamily="Consolas, Segoe UI"
-                                         ToolTip="SS:dd" />
-                            </DockPanel>
-                        </Grid>
-
-                        <DockPanel Grid.Row="4" VerticalAlignment="Bottom" LastChildFill="False">
-                            <TextBlock Text="{Binding QuickAddFeedback}"
-                                       Foreground="{DynamicResource IslandDangerBrush}"
-                                       FontSize="9.5"
-                                       VerticalAlignment="Center"
-                                       MaxWidth="110"
-                                       TextTrimming="CharacterEllipsis"
-                                       Visibility="{Binding HasQuickAddFeedback, Converter={StaticResource BoolToVis}}" />
-
-                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                                <Button Style="{StaticResource CalSmallButtonStyle}"
-                                        Padding="8,4"
-                                        Command="{Binding CancelQuickAddCommand}">
-                                    <TextBlock Text="İptal" FontSize="10" />
-                                </Button>
-                                <Button Style="{StaticResource CalAccentButtonStyle}"
-                                        Margin="5,0,0,0"
-                                        Padding="10,4"
-                                        Command="{Binding SubmitQuickAddCommand}">
-                                    <TextBlock Text="Kaydet" FontSize="10" FontWeight="Bold" />
-                                </Button>
-                            </StackPanel>
+                                       Margin="0,0,3,0" />
+                            <TextBox Style="{StaticResource CalInputStyle}"
+                                     Text="{Binding QuickAddEnd, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="SS:dd" />
                         </DockPanel>
                     </Grid>
-                </Border>
+
+                    <DockPanel Grid.Row="4" VerticalAlignment="Bottom" LastChildFill="False">
+                        <TextBlock Text="{Binding QuickAddFeedback}"
+                                   Foreground="{DynamicResource IslandDangerBrush}"
+                                   FontSize="9"
+                                   VerticalAlignment="Center"
+                                   MaxWidth="96"
+                                   TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding HasQuickAddFeedback, Converter={StaticResource BoolToVis}}" />
+
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <Button Style="{StaticResource TuiButtonStyle}"
+                                    Padding="6,3"
+                                    Command="{Binding CancelQuickAddCommand}">
+                                <TextBlock Text="[ İPTAL ]" FontSize="9" />
+                            </Button>
+                            <Button Style="{StaticResource TuiAccentButtonStyle}"
+                                    Margin="4,0,0,0"
+                                    Padding="7,3"
+                                    Command="{Binding SubmitQuickAddCommand}">
+                                <TextBlock Text="[ KAYDET ]" FontSize="9" FontWeight="Bold" />
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

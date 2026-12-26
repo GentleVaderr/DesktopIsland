@@ -3,6 +3,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using DesktopIsland.Core;
 using DesktopIsland.Services;
+using DesktopIsland.UI.Controls;
 
 namespace DesktopIsland.Modules.Pomodoro;
 
@@ -54,6 +55,12 @@ public sealed class PomodoroViewModel : ObservableObject, IDisposable
     public string PrimaryActionLabel => _snapshot.IsRunning
         ? "Duraklat"
         : (_snapshot.RunState == PomodoroRunState.Paused ? "Devam Et" : "Başlat");
+
+    public string PrimaryActionBracketLabel => _snapshot.IsRunning
+        ? "[ DURAKLAT ]"
+        : (_snapshot.RunState == PomodoroRunState.Paused ? "[ DEVAM ET ]" : "[ BAŞLAT ]");
+
+    public string ProgressBlockBar => TuiFormatters.FormatBlockBar(RemainingFraction * 100.0, segments: 12);
 
     public string PhaseLabel => _snapshot.Phase switch
     {
@@ -175,6 +182,8 @@ public sealed class PomodoroViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsBreakPhase));
         OnPropertyChanged(nameof(CountdownText));
         OnPropertyChanged(nameof(PrimaryActionLabel));
+        OnPropertyChanged(nameof(PrimaryActionBracketLabel));
+        OnPropertyChanged(nameof(ProgressBlockBar));
         OnPropertyChanged(nameof(PhaseLabel));
         OnPropertyChanged(nameof(ActiveDurationLabel));
         OnPropertyChanged(nameof(ActiveDurationMinutes));

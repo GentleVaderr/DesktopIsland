@@ -12,7 +12,8 @@ public sealed record AppSettings(
     int PomodoroWorkMinutes = 25,
     int PomodoroShortBreakMinutes = 5,
     int PomodoroLongBreakMinutes = 15,
-    bool PomodoroChimeEnabled = true)
+    bool PomodoroChimeEnabled = true,
+    bool ShowPetInCompactIsland = true)
 {
     public AppSettings Normalized() => this with
     {
