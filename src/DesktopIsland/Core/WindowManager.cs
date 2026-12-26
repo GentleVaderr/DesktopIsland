@@ -110,12 +110,14 @@ public sealed class WindowManager : IDisposable
             var island = new IslandWindow(monitor, _shellViewModel);
             island.HandleInitialized += OnIslandHandleInitialized;
             island.HandleClosing += OnIslandHandleClosing;
+            island.VisualStateChanged += OnIslandVisualStateChanged;
             _windows[monitor.DeviceName] = island;
             island.Show();
             island.SetFullscreenTucked(_fullscreenService.IsFullscreen(monitor.DeviceName));
         }
 
         EnsureClipboardListenerAttached();
+        SyncShellWindowActivity();
     }
 
     private void OnIslandHandleInitialized(nint hwnd)
@@ -170,11 +172,44 @@ public sealed class WindowManager : IDisposable
     {
         window.HandleInitialized -= OnIslandHandleInitialized;
         window.HandleClosing -= OnIslandHandleClosing;
+        window.VisualStateChanged -= OnIslandVisualStateChanged;
         if (window.Handle != 0 && window.Handle == _clipboardHookedHwnd)
         {
             _clipboardService.DetachWindow(window.Handle);
             _clipboardHookedHwnd = 0;
         }
+    }
+
+    private void OnIslandVisualStateChanged(IslandVisualState _)
+    {
+        SyncShellWindowActivity();
+    }
+
+    private void SyncShellWindowActivity()
+    {
+        var anyExpanded = false;
+        var anyCompact = false;
+        var anyUntuckedVisible = false;
+
+        foreach (var window in _windows.Values)
+        {
+            switch (window.VisualState)
+            {
+                case IslandVisualState.Expanded:
+                    anyExpanded = true;
+                    anyUntuckedVisible = true;
+                    break;
+                case IslandVisualState.Compact:
+                    anyCompact = true;
+                    anyUntuckedVisible = true;
+                    break;
+                case IslandVisualState.PassivePeek:
+                    anyUntuckedVisible = true;
+                    break;
+            }
+        }
+
+        _shellViewModel.UpdateWindowActivity(anyExpanded, anyCompact, anyUntuckedVisible);
     }
 
     private void OnMonitorsChanged()
@@ -220,5 +255,6 @@ public sealed class WindowManager : IDisposable
         }
 
         _windows.Clear();
+        _shellViewModel.UpdateWindowActivity(anyExpanded: false, anyCompact: false, anyUntuckedVisible: false);
     }
 }

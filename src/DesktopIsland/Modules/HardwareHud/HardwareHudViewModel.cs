@@ -2,6 +2,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using DesktopIsland.Core;
 using DesktopIsland.Services;
+using DesktopIsland.UI.Controls;
 
 namespace DesktopIsland.Modules.HardwareHud;
 
@@ -84,6 +85,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
             }
 
             OnPropertyChanged(nameof(VolumeText));
+            OnPropertyChanged(nameof(VolumeBlockBar));
             if (!_updatingFromService)
             {
                 _audioControl?.SetMasterVolume(clamped);
@@ -92,6 +94,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
     }
 
     public string VolumeText => IsOutputMuted ? "SESSİZ" : $"%{VolumePercent}";
+    public string VolumeBlockBar => TuiFormatters.FormatBlockBar(IsOutputMuted ? 0 : VolumePercent, segments: 10);
 
     public bool IsOutputMuted
     {
@@ -101,6 +104,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isOutputMuted, value))
             {
                 OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(VolumeBlockBar));
                 OnPropertyChanged(nameof(OutputToolTip));
             }
         }
@@ -188,6 +192,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _transientHudVolume, value))
             {
                 OnPropertyChanged(nameof(TransientHudLabel));
+                OnPropertyChanged(nameof(TransientHudBlockBar));
             }
         }
     }
@@ -200,9 +205,14 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _transientHudMuted, value))
             {
                 OnPropertyChanged(nameof(TransientHudLabel));
+                OnPropertyChanged(nameof(TransientHudBlockBar));
             }
         }
     }
+
+    public string TransientHudBlockBar => TuiFormatters.FormatBlockBar(
+        TransientHudMuted ? 0 : TransientHudVolume,
+        segments: 10);
 
     public string TransientHudLabel => TransientHudKind == HudNotificationKind.Volume
         ? (TransientHudMuted ? "Ses: Kapalı" : $"%{TransientHudVolume}")

@@ -2,6 +2,7 @@ using System.IO;
 using DesktopIsland.Core;
 using DesktopIsland.Modules;
 using DesktopIsland.Modules.HardwareHud;
+using DesktopIsland.Modules.VirtualPet;
 using DesktopIsland.Services;
 using DesktopIsland.UI;
 using DesktopIsland.UI.Controls;
@@ -824,6 +825,311 @@ Run("IslandWindow: compact media width expands cleanly for Pomodoro badge coexis
     var baseWidth = IslandWindow.ComputeCompactMediaWidth(120, includePomodoroBadge: false);
     var withBadge = IslandWindow.ComputeCompactMediaWidth(120, includePomodoroBadge: true);
     AssertEqual(baseWidth + IslandWindow.CompactMediaPomodoroBadgeWidth, withBadge, "Badge adds exact extra width");
+});
+
+Run("TuiFormatters: FormatBlockBar produces exact segmented terminal bars", () =>
+{
+    AssertEqual("[░░░░░░░░░░]", TuiFormatters.FormatBlockBar(0, 10));
+    AssertEqual("[█████░░░░░]", TuiFormatters.FormatBlockBar(50, 10));
+    AssertEqual("[████████░░]", TuiFormatters.FormatBlockBar(80, 10));
+    AssertEqual("[██████████]", TuiFormatters.FormatBlockBar(120, 10));
+    AssertEqual("[░░░░░░░░░░]", TuiFormatters.FormatBlockBar(-10, 10));
+});
+
+Run("VirtualPetService: offline decay clamps at 0, dirty alert, sleep recovery, Sol/Sağ mini-game, media dance, persistence", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.PetTest.{Guid.NewGuid():N}");
+    var statePath = Path.Combine(tempDir, "pet_state.json");
+    try
+    {
+        var now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+
+        // 1. Offline decay clamps safely at 0 (never kills pet)
+        var initial = new PetState(
+            Species: PetSpecies.Dino,
+            Name: "Rex",
+            Hunger: 50,
+            Cleanliness: 50,
+            Happiness: 50,
+            Energy: 50,
+            Xp: 0,
+            Level: 1,
+            IsSleeping: false,
+            LastUpdatedUtc: now.AddHours(-48));
+        var decayed = VirtualPetService.ApplyElapsedTime(initial, TimeSpan.FromHours(48), now);
+        AssertEqual(0.0, decayed.Hunger, "Hunger clamps at 0");
+        AssertEqual(0.0, decayed.Cleanliness, "Cleanliness clamps at 0");
+        AssertEqual(0.0, decayed.Happiness, "Happiness clamps at 0");
+        AssertEqual(0.0, decayed.Energy, "Energy clamps at 0");
+
+        // 2. Sleeping recovers energy
+        var sleeping = initial with { Energy = 20, IsSleeping = true };
+        var rested = VirtualPetService.ApplyElapsedTime(sleeping, TimeSpan.FromHours(2), now);
+        AssertTrue(rested.Energy > 50.0, "Sleeping must restore energy");
+
+        // 3. Actions, Sol/Sağ mini-game, XP/Level progression, media dance, LCD mode, and persistence
+        var particleEvents = new List<PetParticleKind>();
+        using (var svc = new VirtualPetService(
+            mediaService: null,
+            dispatcher: null,
+            stateFilePath: statePath,
+            clock: () => now,
+            miniGameDirectionPicker: () => true))
+        {
+            svc.ParticleBurstRequested += (kind, _) => particleEvents.Add(kind);
+
+            AssertEqual(PetSpecies.Cat, svc.CurrentSnapshot.Species, "Default species is Cat");
+            AssertEqual("Pamuk", svc.CurrentSnapshot.Name, "Default Turkish name");
+
+            svc.Rename("Mırnav");
+            svc.ChangeSpecies(PetSpecies.Ghost);
+            svc.ToggleLcdPalette();
+            AssertEqual("Mırnav", svc.CurrentSnapshot.Name);
+            AssertEqual(PetSpecies.Ghost, svc.CurrentSnapshot.Species);
+            AssertTrue(svc.CurrentSnapshot.UseClassicGreenLcd, "LCD toggle switches to classic green");
+
+            // Media playback triggers Dance while awake & idle
+            svc.SetMediaPlaying(true);
+            AssertEqual(PetAnimationState.Dance, svc.CurrentSnapshot.AnimationState, "Playing media triggers Dance");
+            svc.SetMediaPlaying(false);
+            AssertEqual(PetAnimationState.Idle, svc.CurrentSnapshot.AnimationState, "Paused media returns to Idle");
+
+            // Feed (10 XP), Wash (10 XP), Mini-game win (20 XP) -> 40 XP -> Sv. 2
+            svc.Feed();
+            AssertEqual(PetAnimationState.Eat, svc.CurrentSnapshot.AnimationState);
+            now = now.AddSeconds(4);
+            svc.Wash();
+            AssertEqual(PetAnimationState.Wash, svc.CurrentSnapshot.AnimationState);
+            now = now.AddSeconds(4);
+
+            AssertTrue(svc.StartMiniGame(), "Mini-game starts when energy sufficient");
+            AssertTrue(svc.CurrentSnapshot.IsMiniGameActive, "Snapshot marks mini-game active");
+            AssertTrue(svc.SubmitMiniGameGuess(guessRight: true), "Matching right guess wins mini-game");
+            AssertTrue(!svc.CurrentSnapshot.IsMiniGameActive, "Mini-game finishes after guess");
+            AssertEqual(PetAnimationState.Play, svc.CurrentSnapshot.AnimationState);
+            AssertEqual(2, svc.CurrentSnapshot.Level, "40 XP levels pet from 1 to 2");
+
+            AssertTrue(particleEvents.Contains(PetParticleKind.FoodCrumb), "Feed emits crumbs");
+            AssertTrue(particleEvents.Contains(PetParticleKind.Bubble), "Wash emits bubbles");
+            AssertTrue(particleEvents.Contains(PetParticleKind.Heart), "Play emits hearts");
+
+            // Sleep overrides media dance
+            svc.ToggleSleep();
+            svc.SetMediaPlaying(true);
+            AssertEqual(PetAnimationState.Sleep, svc.CurrentSnapshot.AnimationState, "Sleep overrides music dance");
+
+            svc.FlushPendingSave();
+        }
+
+        AssertTrue(File.Exists(statePath), "pet_state.json must be written to disk");
+
+        // Reload 1 hour later -> state persists
+        now = now.AddHours(1);
+        using (var reloaded = new VirtualPetService(mediaService: null, dispatcher: null, stateFilePath: statePath, clock: () => now))
+        {
+            AssertEqual("Mırnav", reloaded.CurrentSnapshot.Name, "Name persisted");
+            AssertEqual(PetSpecies.Ghost, reloaded.CurrentSnapshot.Species, "Species persisted");
+            AssertEqual(2, reloaded.CurrentSnapshot.Level, "Level persisted");
+            AssertTrue(reloaded.CurrentSnapshot.IsSleeping, "Sleep state persisted");
+            AssertTrue(reloaded.CurrentSnapshot.UseClassicGreenLcd, "LCD preference persisted");
+        }
+
+        // Dirty state triggers Dirty animation when awake & Cleanliness <= 25
+        var dirtyJson = System.Text.Json.JsonSerializer.Serialize(new PetState(
+            Species: PetSpecies.Cat,
+            Name: "Pamuk",
+            Hunger: 80,
+            Cleanliness: 15,
+            Happiness: 80,
+            Energy: 80,
+            IsSleeping: false,
+            LastUpdatedUtc: now));
+        File.WriteAllText(statePath, dirtyJson);
+        using (var dirtySvc = new VirtualPetService(mediaService: null, dispatcher: null, stateFilePath: statePath, clock: () => now))
+        {
+            AssertTrue(dirtySvc.CurrentSnapshot.IsDirty, "Low cleanliness sets IsDirty");
+            AssertEqual(PetAnimationState.Dirty, dirtySvc.CurrentSnapshot.AnimationState, "Dirty pet shows Dirty animation");
+        }
+
+        // Corrupt JSON recovers safely
+        File.WriteAllText(statePath, "{ invalid json");
+        using (var recovered = new VirtualPetService(mediaService: null, dispatcher: null, stateFilePath: statePath, clock: () => now))
+        {
+            AssertEqual("Pamuk", recovered.CurrentSnapshot.Name, "Corrupt file falls back cleanly");
+        }
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("PixelSpriteRenderer: 6 species (incl. Fox/Frog) x 8 Tamagotchi states, 6 particles, and custom PNG sprite-sheet loader", () =>
+{
+    var allSpecies = Enum.GetValues<PetSpecies>();
+    AssertEqual(6, allSpecies.Length, "Must include 6 species: Cat, Dog, Dino, Ghost, Fox, Frog");
+    AssertEqual("Tilki", VirtualPetService.GetSpeciesDisplayName(PetSpecies.Fox));
+    AssertEqual("Kurbağa", VirtualPetService.GetSpeciesDisplayName(PetSpecies.Frog));
+
+    var emptyCustomDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.NoSprites.{Guid.NewGuid():N}");
+    foreach (var species in allSpecies)
+    {
+        foreach (var state in Enum.GetValues<PetAnimationState>())
+        {
+            var frames = PixelSpriteRenderer.GetFrames(species, state, customSpritesDirectory: emptyCustomDir);
+            AssertTrue(frames.Count >= 2, $"{species}/{state} must have multi-frame animation");
+            foreach (var frame in frames)
+            {
+                AssertEqual(PixelSpriteRenderer.SpriteSize, frame.PixelWidth, $"{species}/{state} width");
+                AssertEqual(PixelSpriteRenderer.SpriteSize, frame.PixelHeight, $"{species}/{state} height");
+                AssertTrue(frame.IsFrozen, $"{species}/{state} frame must be frozen");
+
+                var buf = new byte[frame.PixelWidth * frame.PixelHeight * 4];
+                frame.CopyPixels(buf, frame.PixelWidth * 4, 0);
+                var opaqueCount = 0;
+                for (var i = 3; i < buf.Length; i += 4)
+                {
+                    if (buf[i] > 0)
+                    {
+                        opaqueCount++;
+                    }
+                }
+
+                AssertTrue(opaqueCount >= 20, $"{species}/{state} must contain visible 1-bit pixel art");
+            }
+        }
+    }
+
+    foreach (var kind in Enum.GetValues<PetParticleKind>())
+    {
+        var bmp = PixelSpriteRenderer.GetParticleSprite(kind);
+        AssertEqual(PixelSpriteRenderer.ParticleSize, bmp.PixelWidth, $"{kind} width");
+        AssertEqual(PixelSpriteRenderer.ParticleSize, bmp.PixelHeight, $"{kind} height");
+        AssertTrue(bmp.IsFrozen, $"{kind} particle must be frozen");
+    }
+
+    // Custom horizontal PNG sprite strip (48x16 -> 3 frames of 16x16) overrides built-in frames
+    var customDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.CustomSprites.{Guid.NewGuid():N}");
+    Directory.CreateDirectory(customDir);
+    try
+    {
+        var strip = new System.Windows.Media.Imaging.WriteableBitmap(48, 16, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null);
+        var bytes = new byte[48 * 16 * 4];
+        for (var i = 3; i < bytes.Length; i += 4)
+        {
+            bytes[i] = 255;
+        }
+        strip.WritePixels(new System.Windows.Int32Rect(0, 0, 48, 16), bytes, 48 * 4, 0);
+
+        var pngPath = Path.Combine(customDir, "cat_idle.png");
+        using (var fs = File.Create(pngPath))
+        {
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(strip));
+            encoder.Save(fs);
+        }
+
+        PixelSpriteRenderer.ClearCustomSpriteCache();
+        var customFrames = PixelSpriteRenderer.GetFrames(PetSpecies.Cat, PetAnimationState.Idle, customSpritesDirectory: customDir);
+        AssertEqual(3, customFrames.Count, "48x16 PNG strip should auto-slice into 3 frames");
+        AssertEqual(16, customFrames[0].PixelWidth, "Sliced frame width is 16");
+        AssertEqual(16, customFrames[0].PixelHeight, "Sliced frame height is 16");
+    }
+    finally
+    {
+        PixelSpriteRenderer.ClearCustomSpriteCache();
+        if (Directory.Exists(customDir))
+        {
+            Directory.Delete(customDir, recursive: true);
+        }
+    }
+});
+
+Run("SettingsStore: ShowPetInCompactIsland defaults to true and round-trips", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.PetSettingTest.{Guid.NewGuid():N}");
+    Directory.CreateDirectory(tempDir);
+    var path = Path.Combine(tempDir, "settings.json");
+    try
+    {
+        var store = new SettingsStore(path);
+        AssertTrue(store.Load().ShowPetInCompactIsland, "ShowPetInCompactIsland defaults to true");
+
+        var disabled = new AppSettings(ShowPetInCompactIsland: false);
+        store.Save(disabled);
+        AssertTrue(!store.Load().ShowPetInCompactIsland, "ShowPetInCompactIsland=false persists");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("VirtualPetViewModel: compact mode roams horizontally when awake, stays stationary when sleeping, pauses timer on expand/tuck", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.CompactRoamTest.{Guid.NewGuid():N}");
+    var statePath = Path.Combine(tempDir, "pet_state.json");
+    try
+    {
+        using var svc = new VirtualPetService(mediaService: null, dispatcher: null, stateFilePath: statePath);
+        using var vm = new VirtualPetViewModel(svc, System.Windows.Threading.Dispatcher.CurrentDispatcher, rng: new Random(42));
+
+        // Timer lifecycle: starts only in Compact idle, immediately pauses on Expanded or Tucked/hidden
+        vm.UpdateActivity(stageActive: false, compactActive: true, anyWindowVisibleAndUntucked: true);
+        AssertTrue(vm.IsCompactTimerRunning, "Compact roaming timer runs in Compact idle");
+
+        vm.UpdateActivity(stageActive: true, compactActive: false, anyWindowVisibleAndUntucked: true);
+        AssertTrue(!vm.IsCompactTimerRunning, "Compact roaming timer stops when Expanded");
+
+        vm.UpdateActivity(stageActive: false, compactActive: false, anyWindowVisibleAndUntucked: false);
+        AssertTrue(!vm.IsCompactTimerRunning, "Compact roaming timer stops when Tucked/hidden");
+
+        // Awake roaming moves X within safe pill bounds and flips facing direction
+        var startX = vm.CompactPetX;
+        var moved = false;
+        var sawWalk = false;
+        for (var i = 0; i < 60; i++)
+        {
+            vm.StepCompactTick();
+            AssertTrue(
+                vm.CompactPetX >= VirtualPetViewModel.CompactMinX && vm.CompactPetX <= VirtualPetViewModel.CompactMaxX,
+                $"CompactPetX={vm.CompactPetX} must stay within safe pill bounds");
+            if (Math.Abs(vm.CompactPetX - startX) > 1.0)
+            {
+                moved = true;
+            }
+
+            if (vm.IsCompactWalking)
+            {
+                sawWalk = true;
+            }
+        }
+
+        AssertTrue(moved && sawWalk, "Awake compact pet must roam horizontally");
+
+        // Sleeping stops roaming immediately and keeps pet stationary
+        svc.ToggleSleep();
+        var sleepX = vm.CompactPetX;
+        for (var i = 0; i < 40; i++)
+        {
+            vm.StepCompactTick();
+            AssertEqual(sleepX, vm.CompactPetX, "Sleeping compact pet must remain stationary");
+            AssertTrue(!vm.IsCompactWalking, "Sleeping compact pet must not walk");
+        }
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");

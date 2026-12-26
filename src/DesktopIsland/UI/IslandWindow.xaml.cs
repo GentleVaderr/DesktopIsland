@@ -44,9 +44,9 @@ public partial class IslandWindow : Window
     private static readonly Thickness NormalMargin = new(0, 8, 0, 0);
     private static readonly Thickness TuckedMargin = new(0, 0, 0, 0);
 
-    private static readonly CornerRadius CompactRadius = new(17);
-    private static readonly CornerRadius ExpandedRadius = new(22);
-    private static readonly CornerRadius TuckedRadius = new(0, 0, 4, 4);
+    private static readonly CornerRadius CompactRadius = new(2);
+    private static readonly CornerRadius ExpandedRadius = new(2);
+    private static readonly CornerRadius TuckedRadius = new(0, 0, 2, 2);
 
     private readonly FocusController _focusController = new();
     private readonly HoverStateMachine _hoverStateMachine;
@@ -60,9 +60,11 @@ public partial class IslandWindow : Window
 
     public FocusController FocusController => _focusController;
     public nint Handle => _hwnd;
+    public IslandVisualState VisualState => _hoverStateMachine.State;
 
     public event Action<nint>? HandleInitialized;
     public event Action<nint>? HandleClosing;
+    public event Action<IslandVisualState>? VisualStateChanged;
 
     public IslandWindow(MonitorInfo monitor, IslandShellViewModel shellViewModel)
     {
@@ -446,6 +448,8 @@ public partial class IslandWindow : Window
                 CrossFadeContent(generation, compactVisible: false, expandedVisible: false, tuckVisible: true);
                 break;
         }
+
+        VisualStateChanged?.Invoke(state);
     }
 
     private void OnTuckPollTick(object? sender, EventArgs e)

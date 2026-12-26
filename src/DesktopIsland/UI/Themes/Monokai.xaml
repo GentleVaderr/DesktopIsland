@@ -1,18 +1,25 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="IslandBackgroundBrush" Color="#EC221F22" />
-    <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#CC2D2A2E" />
-    <SolidColorBrush x:Key="IslandBorderBrush" Color="#FF403E41" />
-    <SolidColorBrush x:Key="IslandAccentBrush" Color="#FFA9DC76" />
-    <SolidColorBrush x:Key="IslandSecondaryAccentBrush" Color="#FFFF6188" />
+    <SolidColorBrush x:Key="IslandBackgroundBrush" Color="#EE1E1C1E" />
+    <SolidColorBrush x:Key="IslandSurfaceBrush" Color="#DD272428" />
+    <SolidColorBrush x:Key="IslandBorderBrush" Color="#FF524E55" />
+    <SolidColorBrush x:Key="IslandAccentBrush" Color="#FFAB9DF2" />
+    <SolidColorBrush x:Key="IslandSecondaryAccentBrush" Color="#FFA9DC76" />
     <SolidColorBrush x:Key="IslandDangerBrush" Color="#FFFF6188" />
     <SolidColorBrush x:Key="IslandTextBrush" Color="#FFFCFCFA" />
-    <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#FF939293" />
-    <SolidColorBrush x:Key="TuckStripBrush" Color="#FFFFD866" />
+    <SolidColorBrush x:Key="IslandMutedTextBrush" Color="#FF9B989E" />
+    <SolidColorBrush x:Key="TuckStripBrush" Color="#FFAB9DF2" />
 
-    <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="#FF1E1C1E" />
-    <SolidColorBrush x:Key="SettingsCardBrush" Color="#FF2D2A2E" />
-    <SolidColorBrush x:Key="SettingsControlBrush" Color="#FF3A373C" />
-    <SolidColorBrush x:Key="SettingsControlHoverBrush" Color="#FF4A464C" />
-    <SolidColorBrush x:Key="SettingsBorderBrush" Color="#FF49464B" />
+    <SolidColorBrush x:Key="SettingsBackgroundBrush" Color="#FF19171A" />
+    <SolidColorBrush x:Key="SettingsCardBrush" Color="#FF242126" />
+    <SolidColorBrush x:Key="SettingsControlBrush" Color="#FF332F36" />
+    <SolidColorBrush x:Key="SettingsControlHoverBrush" Color="#FF433E47" />
+    <SolidColorBrush x:Key="SettingsBorderBrush" Color="#FF524E55" />
+
+    <!-- Tamagotchi Dot-Matrix LCD Palette (Monokai Lavender) -->
+    <SolidColorBrush x:Key="LcdBackgroundBrush" Color="#FF211E24" />
+    <SolidColorBrush x:Key="LcdGridBrush" Color="#20AB9DF2" />
+    <SolidColorBrush x:Key="LcdPixelBrush" Color="#FFC7BDF8" />
+    <SolidColorBrush x:Key="LcdPixelMutedBrush" Color="#FF5B5566" />
+    <SolidColorBrush x:Key="LcdBorderBrush" Color="#FF625B6B" />
 </ResourceDictionary>
