@@ -1,14 +1,101 @@
-# >_ DesktopIsland (v1.1.0)
+<div align="center">
 
-**DesktopIsland**, Windows 10/11 için .NET 8 (WPF) ile geliştirilmiş, **retro-modern TUI** estetiğine sahip, odak çalmayan (`WS_EX_NOACTIVATE`) ve düşük kaynak tüketimli masaüstü üst kenar adasıdır.
+# >_ DesktopIsland
 
-- **Odak Disiplini:** Medya, HUD, pano ve evcil hayvan kontrollerine tıklarken oyunlardan veya IDE'lerden odak çalmaz; yalnızca metin girişi (Notlar, Takvim hızlı ekleme, evcil hayvan adlandırma) sırasında geçici odak alır ve `Esc` / dış tıklama ile anında bırakır.
-- **Tam Ekran Edge-Tuck:** Oyun veya tam ekran video algılandığında pencereyi gizlemek yerine üst kenara 5 px tıklama-geçirgen (`WS_EX_TRANSPARENT`) şerit olarak yaslar; imleci 350 ms üst kenarda bekleterek geçici önizleme yapılabilir.
-- **Düşük Kaynak Bütçesi:** Boşta < %1 CPU ve < 80 MB RAM hedefler. Ada `Tucked` veya gizli durumdayken ya da ses sessiz/duraklatılmışken WASAPI Loopback yakalaması, 30 FPS görselleştirici ve evcil hayvan zamanlayıcıları otomatik duraklatılır.
+**Ekranınızın üst kenarında yaşayan, retro-modern bir masaüstü adası.**<br>
+Medya, bildirimler, pano, notlar, takvim, pomodoro ve küçük bir Tamagotchi, hepsi tek bir yerde.
 
----
+[![Sürüm](https://img.shields.io/github/v/release/GentleVaderr/DesktopIsland?style=flat-square&label=s%C3%BCr%C3%BCm&color=cba6f7&labelColor=181825)](https://github.com/GentleVaderr/DesktopIsland/releases/latest)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-89b4fa?style=flat-square&labelColor=181825)
+![.NET 8](https://img.shields.io/badge/.NET-8-a6e3a1?style=flat-square&labelColor=181825)
 
-## Modüller
+### [⬇ DesktopIsland.exe indir](https://github.com/GentleVaderr/DesktopIsland/releases/latest/download/DesktopIsland.exe)
+
+<img src="docs/images/demo.gif" width="640" alt="Ada kompaktken gezinen kedi, gelen bir bildirimle genişleyen ada ve açılan evcil hayvan paneli">
+
+</div>
+
+## Neden DesktopIsland?
+
+- **Odağınızı çalmaz.** Adaya tıklarken oyununuz veya IDE'niz odakta kalır. Yalnızca yazı yazarken geçici odak alır, `Esc` ile hemen bırakır.
+- **Tam ekranda kenara çekilir.** Oyun veya video açıkken üst kenarda 5 piksellik, tıklamayı geçiren ince bir şeride dönüşür. İmleci üst kenarda 350 ms bekletince geri gelir.
+- **Arka planda sakin kalır.** Ada gizliyken veya kenara çekilmişken ses analizi ve animasyonlar durur, gereksiz işlemci harcamaz.
+- **Verileriniz sizde kalır.** Bildirim içerikleri ve pano geçmişi yalnızca bellekte tutulur, takvim belirteçleri Windows DPAPI ile şifrelenir.
+
+## Özellikler
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/notifications.png" alt="Bildirimler sekmesi">
+
+**Bildirimler**<br>
+Windows bildirimleri adada görünür: uygulama, başlık ve metin. Tıklayınca uygulama açılır, geçmiş sekmede kalır. Tam ekran oyunlarda yalnızca uygulama adı görünür.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/media.png" alt="Medya sekmesi">
+
+**Medya ve ses**<br>
+Çalan parça, albüm kapağı ve 12 bantlı canlı ses görselleştirici. Ses düzeyi ve mikrofon kontrolü de burada.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/images/shelf.png" alt="Dosya rafı">
+
+**Pano ve dosya rafı**<br>
+Son 20 metin ve görsel kopyanız elinizin altında. Dosyaları adaya bırakın, sonra istediğiniz uygulamaya geri sürükleyin.
+</td>
+<td valign="top">
+<img src="docs/images/pet.png" alt="Evcil hayvan sekmesi">
+
+**Tamagotchi evcil hayvan**<br>
+Besleyin, yıkayın, oynayın, uyutun. Siz çalışırken kompakt adada gezinir, müzik çalınca dans eder.
+</td>
+</tr>
+<tr>
+<td valign="top">
+<img src="docs/images/pomodoro.png" alt="Pomodoro sekmesi">
+
+**Pomodoro**<br>
+Çalışma ve mola döngüsü. Geri sayım kompakt adada, müzik çalarken bile görünür.
+</td>
+<td valign="top">
+<img src="docs/images/notes.png" alt="Notlar sekmesi">
+
+**Notlar**<br>
+Kendiliğinden kaydedilen, düz `.md` ve `.txt` dosyaları olarak saklanan hızlı notlar.
+</td>
+</tr>
+</table>
+
+**Ayrıca Google Takvim:** aylık görünüm, günlük ajanda ve hızlı etkinlik ekleme. [Kurulumu aşağıda.](#google-takvim-oauth-kurulumu)
+
+### Altı evcil hayvan
+
+<div align="center"><img src="docs/images/pets.png" width="760" alt="Kedi, köpek, dino, hayalet, tilki ve kurbağa"></div>
+
+### 13 tema ve kendi paletiniz
+
+<div align="center"><img src="docs/images/themes.png" width="760" alt="Sekiz farklı temada aynı bildirim"></div>
+
+Terminal Green, Amber CRT, Cyber Cyan, Dracula, Catppuccin Mocha *(varsayılan)*, Monokai, Tokyo Night, Gruvbox Dark, Nord, One Dark, Solarized Dark, Rosé Pine ve Kanagawa Wave. İsterseniz altı rengi kendiniz seçin; arka plan saydamlığı %20 ile %100 arasında anında değişir, yazılar hep net kalır.
+
+## Kurulum
+
+1. [.NET 8 Windows Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) kurulu değilse kurun.
+2. [`DesktopIsland.exe`](https://github.com/GentleVaderr/DesktopIsland/releases/latest/download/DesktopIsland.exe) dosyasını indirip istediğiniz klasöre koyun.
+3. Çalıştırın. Ayarlar için sistem tepsisindeki simgeye sağ tıklayın.
+
+Windows 10 (19041 ve üzeri) veya Windows 11, 64 bit gerekir. Yönetici izni gerekmez.
+
+> [!TIP]
+> Bildirimler kapalı gelir. **Ayarlar → Bildirimler** bölümünden açtığınızda Windows'un kendi balonları "Rahatsız Etmeyin" ile susturulur, uygulamayı tepsiden kapatınca eski ayarınız geri yüklenir.
+
+## Ayrıntılar
+
+<details>
+<summary><b>Modüllerin teknik ayrıntıları</b></summary>
 
 | Modül | Açıklama |
 |---|---|
@@ -21,19 +108,10 @@
 | **Bildirimler** | Windows bildirim merkezini adaya taşır (varsayılan kapalı, Ayarlar'dan açılır): bildirim gelince ada genişleyip uygulamayı ve içeriği gösterir, Windows bildirim sesini çalar; tıklama uygulamayı açar, sekmede geçmiş listelenir. Etkinken Windows balonları "Rahatsız Etmeyin" ile susturulur ve kapanışta eski ayar geri yüklenir. Tam ekran oyunlarda yalnızca uygulama adı kısa süre ve tıklama-geçirgen görünür. İçerikler diske yazılmaz. |
 | **Tamagotchi Evcil Hayvan** | 6 tür (**Kedi, Köpek, Dino, Hayalet, Tilki, Kurbağa**), 24×24 piksellik klasik tek renk LCD çizimleri, 9 animasyon (sevilme dahil), parçacık efektleri, seviye/XP sistemi, Sol/Sağ mini oyunu, müzikle dans ve klasik yeşil LCD / tema uyumlu LCD modu. Çevrimdışı süre azalımı ve `%AppData%\DesktopIsland\pet_state.json` kalıcılığı destekler. Özel PNG/GIF sprite'lar `%AppData%\DesktopIsland\Sprites\` klasörüne bırakılarak kullanılabilir. |
 
----
+</details>
 
-## 13 Yerleşik + Özel TUI Tema ve Canlı Saydamlık
-
-Ayarlar penceresinden (`Sistem Tepsisi → Ayarlar`) tüm arayüzü anlık güncelleyen 13 yerleşik terminal paleti veya **Özel (Custom)** renk düzenleyici seçilebilir:
-
-- **Yerleşik Paletler:** Terminal Green, Amber CRT, Cyber Cyan, Dracula, Catppuccin Mocha *(varsayılan)*, Monokai, Tokyo Night, Gruvbox Dark, Nord, One Dark, Solarized Dark, Rosé Pine, Kanagawa Wave.
-- **Özel Palet (`#RRGGBB`):** Arka Plan, Yüzey, Çerçeve, Ana Vurgu, İkincil Vurgu ve Metin renkleri doğrudan hex koduyla veya renk seçiciyle özelleştirilebilir.
-- **Canlı Saydamlık (%20 – %100):** Opaklık yalnızca arka plan/yüzey alfa kanalına uygulanır; metin, kenarlık ve vurgular her zaman %100 net kalır.
-
----
-
-## Windows ile Başlatma ve Hata Günlüğü
+<details>
+<summary><b>Windows ile başlatma, hata günlüğü ve veri konumları</b></summary>
 
 - **Windows ile Başlat:** Ayarlar penceresindeki **Windows ile başlat** seçeneği yönetici izni gerektirmeden `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (`DesktopIsland`) anahtarını günceller.
 - **Çökme Günlüğü:** Beklenmeyen UI (`Dispatcher`), `AppDomain` ve `TaskScheduler` hataları zaman damgalı olarak `%AppData%\DesktopIsland\logs\crash.log` dosyasına yazılır (maksimum 512 KB boyut sınırı ile).
@@ -41,7 +119,7 @@ Ayarlar penceresinden (`Sistem Tepsisi → Ayarlar`) tüm arayüzü anlık günc
   - Ayarlar ve şifreli Takvim belirteçleri: `%LocalAppData%\DesktopIsland\`
   - Notlar, Evcil Hayvan durumu, özel sprite'lar ve hata günlüğü: `%AppData%\DesktopIsland\`
 
----
+</details>
 
 ## Google Takvim OAuth Kurulumu
 
@@ -65,19 +143,11 @@ Google Takvim modülü varsayılan olarak gizli anahtar olmadan gelir; etkinleş
 
 > **Güvenlik:** `oauth.config.json` dosyası `.gitignore` içinde yer alır ve repoya dahil edilmez. Oturum açıldıktan sonra kullanıcı belirteçleri Windows DPAPI ile şifrelenerek saklanır.
 
----
+## Geliştirme
 
-## Gereksinimler
+### Derleme ve testler
 
-- Windows 10 (19041+) veya Windows 11 (64-bit / `win-x64`)
-- [.NET 8 Windows Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) *(Self-Contained paket kullanılırsa harici runtime gerekmez)*
-- Geliştirme için .NET 8 SDK (veya uyumlu .NET SDK)
-
----
-
-## Geliştirme ve Tek Dosya Derleme (`scripts/publish.ps1`)
-
-### Geliştirme ve Testler
+.NET 10 SDK gerekir (sürüm `global.json` dosyasında sabitlenmiştir).
 
 ```powershell
 # Release derleme
