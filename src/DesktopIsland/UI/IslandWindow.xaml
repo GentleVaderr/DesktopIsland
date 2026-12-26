@@ -7,6 +7,7 @@
         xmlns:pomo="clr-namespace:DesktopIsland.Modules.Pomodoro"
         xmlns:cal="clr-namespace:DesktopIsland.Modules.Calendar"
         xmlns:pet="clr-namespace:DesktopIsland.Modules.VirtualPet"
+        xmlns:notif="clr-namespace:DesktopIsland.Modules.Notifications"
         xmlns:controls="clr-namespace:DesktopIsland.UI.Controls"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -17,7 +18,7 @@
         ResizeMode="NoResize"
         Focusable="False"
         Width="500"
-        Height="324"
+        Height="356"
         FontFamily="{StaticResource TuiFontFamily}"
         RenderOptions.BitmapScalingMode="NearestNeighbor"
         TextOptions.TextFormattingMode="Display"
@@ -360,11 +361,61 @@
                           Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
+                        <!-- Notification banner: extends the open panel without changing the active tab -->
+                        <Border Grid.Row="0"
+                                Height="30"
+                                Margin="0,0,0,6"
+                                CornerRadius="2"
+                                BorderThickness="1"
+                                BorderBrush="{DynamicResource IslandAccentBrush}"
+                                Background="{DynamicResource IslandSurfaceBrush}"
+                                Visibility="{Binding Notifications.IsPresenting, Converter={StaticResource BoolToVis}}">
+                            <Grid DataContext="{Binding Notifications}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Button Style="{StaticResource ClipRowButtonStyle}"
+                                        Command="{Binding OpenItemCommand}"
+                                        CommandParameter="{Binding Current}">
+                                    <DockPanel>
+                                        <notif:NotificationIconView DataContext="{Binding Current}"
+                                                                    Margin="0,0,7,0"
+                                                                    VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Current.AppName}"
+                                                   MaxWidth="140"
+                                                   Margin="0,0,8,0"
+                                                   Foreground="{DynamicResource IslandAccentBrush}"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Current.SingleLineText}"
+                                                   Foreground="{DynamicResource IslandTextBrush}"
+                                                   FontSize="11"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Button>
+                                <Button Grid.Column="1"
+                                        Width="18"
+                                        Height="18"
+                                        Margin="3,0"
+                                        Padding="0"
+                                        Style="{StaticResource TuiButtonStyle}"
+                                        Command="{Binding DismissCommand}"
+                                        ToolTip="Gizle (listede kalır)">
+                                    <TextBlock Text="×" FontSize="10" FontWeight="Bold" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
                         <!-- Top TUI Icon-Only Navigation Bar -->
-                        <ItemsControl Grid.Row="0"
+                        <ItemsControl Grid.Row="1"
                                       Margin="0,0,0,6"
                                       HorizontalAlignment="Center"
                                       ItemsSource="{Binding Tabs}"
@@ -397,7 +448,7 @@
                         </ItemsControl>
 
                         <!-- Framed TUI Module Container with Inset Bracketed Header Cut into Top Border -->
-                        <Grid Grid.Row="1">
+                        <Grid Grid.Row="2">
                             <Border Margin="0,6,0,0"
                                     CornerRadius="2"
                                     BorderThickness="1"
@@ -419,6 +470,8 @@
                                                       Visibility="{Binding DataContext.IsCalendarTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                     <pet:VirtualPetView DataContext="{Binding VirtualPet}"
                                                         Visibility="{Binding DataContext.IsVirtualPetTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                                    <notif:NotificationsView DataContext="{Binding Notifications}"
+                                                             Visibility="{Binding DataContext.IsNotificationsTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                                 </Grid>
                             </Border>
 
@@ -436,6 +489,11 @@
                             </Border>
                         </Grid>
                     </Grid>
+
+                    <notif:NotificationToastView x:Name="NotificationContent"
+                                                 DataContext="{Binding Notifications}"
+                                                 Opacity="0"
+                                                 Visibility="Collapsed" />
 
                     <!-- Tucked fullscreen top-edge bar indicator -->
                     <Border x:Name="TuckStrip"

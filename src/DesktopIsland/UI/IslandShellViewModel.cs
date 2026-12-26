@@ -7,6 +7,7 @@ using DesktopIsland.Modules.Clipboard;
 using DesktopIsland.Modules.HardwareHud;
 using DesktopIsland.Modules.Media;
 using DesktopIsland.Modules.Notes;
+using DesktopIsland.Modules.Notifications;
 using DesktopIsland.Modules.Pomodoro;
 using DesktopIsland.Modules.VirtualPet;
 using DesktopIsland.Services;
@@ -47,6 +48,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         PomodoroService pomodoroService,
         GoogleCalendarService calendarService,
         VirtualPetService virtualPetService,
+        NotificationService notificationService,
         Dispatcher dispatcher)
     {
         _visualizerService = visualizerService;
@@ -57,6 +59,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         Pomodoro = new PomodoroViewModel(pomodoroService, dispatcher);
         Calendar = new CalendarViewModel(calendarService, dispatcher);
         VirtualPet = new VirtualPetViewModel(virtualPetService, dispatcher);
+        Notifications = new NotificationsViewModel(notificationService, () => new DispatcherDebounceTimer(dispatcher));
 
         Tabs = new[]
         {
@@ -65,7 +68,8 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
             new IslandModuleTab(IslandModuleId.Notes, "Notlar", "M2,1.5 L10.5,1.5 L10.5,11.5 L2,11.5 Z M4,4.5 L8.5,4.5 M4,7 L8.5,7 M4,9.5 L7,9.5"),
             new IslandModuleTab(IslandModuleId.Pomodoro, "Pomodoro", "M6.5,2 A4.8,4.8 0 1 1 6.49,2 Z M6.5,4 L6.5,6.8 L8.8,8"),
             new IslandModuleTab(IslandModuleId.Calendar, "Takvim", "M2,3 L11,3 L11,11.5 L2,11.5 Z M2,5.5 L11,5.5 M4.5,1.5 L4.5,3.5 M8.5,1.5 L8.5,3.5"),
-            new IslandModuleTab(IslandModuleId.VirtualPet, "Evcil Hayvan", "M4.2,9.8 C3.6,8.2 4.9,7.0 6.5,7.0 C8.1,7.0 9.4,8.2 8.8,9.8 C8.4,10.9 7.5,11.2 6.5,11.0 C5.5,11.2 4.6,10.9 4.2,9.8 Z M2.4,4.7 A1.0,1.2 0 1 1 2.39,4.7 Z M5.0,2.6 A1.0,1.2 0 1 1 4.99,2.6 Z M8.0,2.6 A1.0,1.2 0 1 1 7.99,2.6 Z M10.6,4.7 A1.0,1.2 0 1 1 10.59,4.7 Z")
+            new IslandModuleTab(IslandModuleId.VirtualPet, "Evcil Hayvan", "M4.2,9.8 C3.6,8.2 4.9,7.0 6.5,7.0 C8.1,7.0 9.4,8.2 8.8,9.8 C8.4,10.9 7.5,11.2 6.5,11.0 C5.5,11.2 4.6,10.9 4.2,9.8 Z M2.4,4.7 A1.0,1.2 0 1 1 2.39,4.7 Z M5.0,2.6 A1.0,1.2 0 1 1 4.99,2.6 Z M8.0,2.6 A1.0,1.2 0 1 1 7.99,2.6 Z M10.6,4.7 A1.0,1.2 0 1 1 10.59,4.7 Z"),
+            new IslandModuleTab(IslandModuleId.Notifications, "Bildirimler", "M2,9.5 L3.3,8 L3.3,5.2 A3.2,3.2 0 0 1 9.7,5.2 L9.7,8 L11,9.5 Z M5.2,11.5 L7.8,11.5")
         };
 
         SelectTabCommand = new RelayCommand<IslandModuleId>(SelectTab);
@@ -86,6 +90,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
     public PomodoroViewModel Pomodoro { get; }
     public CalendarViewModel Calendar { get; }
     public VirtualPetViewModel VirtualPet { get; }
+    public NotificationsViewModel Notifications { get; }
     public IReadOnlyList<IslandModuleTab> Tabs { get; }
     public ICommand SelectTabCommand { get; }
 
@@ -102,6 +107,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(IsPomodoroTabActive));
                 OnPropertyChanged(nameof(IsCalendarTabActive));
                 OnPropertyChanged(nameof(IsVirtualPetTabActive));
+                OnPropertyChanged(nameof(IsNotificationsTabActive));
                 OnPropertyChanged(nameof(ActiveModuleHeader));
                 SyncPetActivity();
                 ActiveTabChanged?.Invoke(value);
@@ -115,6 +121,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
     public bool IsPomodoroTabActive => ActiveTab == IslandModuleId.Pomodoro;
     public bool IsCalendarTabActive => ActiveTab == IslandModuleId.Calendar;
     public bool IsVirtualPetTabActive => ActiveTab == IslandModuleId.VirtualPet;
+    public bool IsNotificationsTabActive => ActiveTab == IslandModuleId.Notifications;
 
     public string ActiveModuleHeader => ActiveTab switch
     {
@@ -124,6 +131,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         IslandModuleId.Pomodoro => "[ POMODORO ]",
         IslandModuleId.Calendar => "[ TAKVİM ]",
         IslandModuleId.VirtualPet => "[ EVCİL HAYVAN ]",
+        IslandModuleId.Notifications => "[ BİLDİRİMLER ]",
         _ => "[ MEDYA ]"
     };
 
@@ -299,6 +307,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         HardwareHud.TransientHudVisibilityChanged -= OnCompactDependencyChanged;
         Pomodoro.RunningStateChanged -= OnPomodoroRunningChanged;
         Pomodoro.PhaseCompleted -= OnPomodoroPhaseCompleted;
+        Notifications.Dispose();
         Notes.Dispose();
         Pomodoro.Dispose();
         Calendar.Dispose();

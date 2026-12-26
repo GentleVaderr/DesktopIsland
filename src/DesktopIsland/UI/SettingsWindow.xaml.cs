@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using DesktopIsland.Core;
+using DesktopIsland.Modules.Notifications;
 using DesktopIsland.Services;
 
 namespace DesktopIsland.UI;
@@ -11,6 +12,7 @@ public partial class SettingsWindow : Window
     private readonly MonitorService _monitorService;
     private readonly GoogleCalendarService _calendarService;
     private readonly VirtualPetService _virtualPetService;
+    private readonly NotificationService _notificationService;
     private readonly StartupService _startupService;
     private readonly Action<AppSettings> _onSettingsChanged;
     private AppSettings _currentSettings = new AppSettings().Normalized();
@@ -22,6 +24,7 @@ public partial class SettingsWindow : Window
         MonitorService monitorService,
         GoogleCalendarService calendarService,
         VirtualPetService virtualPetService,
+        NotificationService notificationService,
         StartupService startupService,
         AppSettings initialSettings,
         Action<AppSettings> onSettingsChanged)
@@ -29,6 +32,7 @@ public partial class SettingsWindow : Window
         _monitorService = monitorService;
         _calendarService = calendarService;
         _virtualPetService = virtualPetService;
+        _notificationService = notificationService;
         _startupService = startupService;
         _currentSettings = initialSettings.Normalized();
         _onSettingsChanged = onSettingsChanged;
@@ -40,6 +44,7 @@ public partial class SettingsWindow : Window
             _monitorService.MonitorsChanged += OnMonitorsChanged;
             _calendarService.StateChanged += OnCalendarStateChanged;
             _virtualPetService.StateChanged += OnPetStateChanged;
+            _notificationService.StateChanged += OnNotificationStateChanged;
             Closed += OnWindowClosed;
 
             PopulateMonitors();
@@ -65,6 +70,9 @@ public partial class SettingsWindow : Window
             VisibleCheckBox.IsChecked = normalized.IsVisible;
             StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled();
             ShowPetInCompactCheckBox.IsChecked = normalized.ShowPetInCompactIsland;
+            NotificationsCheckBox.IsChecked = normalized.NotificationsEnabled;
+            NotificationSoundCheckBox.IsChecked = normalized.NotificationSoundEnabled;
+            RefreshNotificationStatus();
 
             SelectMonitorInCombo(normalized.TargetMonitorDeviceName);
             PopulateThemes(normalized);
@@ -451,6 +459,38 @@ public partial class SettingsWindow : Window
         EmitUpdate(_currentSettings with { ShowPetInCompactIsland = ShowPetInCompactCheckBox.IsChecked == true });
     }
 
+    private void OnNotificationSettingsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || !IsInitialized || _isUpdatingUi)
+        {
+            return;
+        }
+
+        EmitUpdate(_currentSettings with
+        {
+            NotificationsEnabled = NotificationsCheckBox.IsChecked == true,
+            NotificationSoundEnabled = NotificationSoundCheckBox.IsChecked == true
+        });
+    }
+
+    private void OnNotificationSoundPreviewClicked(object sender, RoutedEventArgs e) => NotificationSound.Play();
+
+    private void OnNotificationStateChanged(NotificationServiceState _) => RefreshNotificationStatus();
+
+    private void RefreshNotificationStatus()
+    {
+        NotificationStatusText.Text = _notificationService.State switch
+        {
+            NotificationServiceState.Off when _currentSettings.NotificationsEnabled =>
+                "Ada gizliyken bildirimleri Windows gösterir.",
+            NotificationServiceState.Off => "Kapalı: bildirimleri Windows gösterir.",
+            NotificationServiceState.Active => "Açık: Windows balonları kapalı, bildirimler yalnızca adada.",
+            NotificationServiceState.ActiveWithWindowsBanners =>
+                "Açık, ancak Windows balonları kapatılamadı; bildirimler iki yerde görünür.",
+            var state => NotificationsViewModel.DescribeState(state)
+        };
+    }
+
     private void OnPetSpeciesRadioChecked(object sender, RoutedEventArgs e)
     {
         if (_isInitializing || !IsInitialized || _isUpdatingUi || _virtualPetService is null)
@@ -492,6 +532,7 @@ public partial class SettingsWindow : Window
         _monitorService.MonitorsChanged -= OnMonitorsChanged;
         _calendarService.StateChanged -= OnCalendarStateChanged;
         _virtualPetService.StateChanged -= OnPetStateChanged;
+        _notificationService.StateChanged -= OnNotificationStateChanged;
         Closed -= OnWindowClosed;
     }
 }

@@ -207,6 +207,7 @@ public sealed class WindowManager : IDisposable
                     anyUntuckedVisible = true;
                     break;
                 case IslandVisualState.PassivePeek:
+                case IslandVisualState.Notification:
                     anyUntuckedVisible = true;
                     break;
             }

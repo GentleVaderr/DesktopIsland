@@ -7,7 +7,8 @@ public enum IslandVisualState
     Compact,
     Expanded,
     Tucked,
-    PassivePeek
+    PassivePeek,
+    Notification
 }
 
 public interface IDebounceTimer : IDisposable
@@ -75,12 +76,18 @@ public sealed class HoverStateMachine : IDisposable
     private bool _isPointerInside;
     private bool _isFullscreen;
     private bool _isCollapseLocked;
+    private bool _isNotificationActive;
     private TimeSpan? _hotzoneEnteredAt;
     private bool _disposed;
 
     public IslandVisualState State { get; private set; } = IslandVisualState.Compact;
     public bool IsFullscreen => _isFullscreen;
     public bool IsCollapseLocked => _isCollapseLocked;
+
+    private IslandVisualState RestState =>
+        _isNotificationActive ? IslandVisualState.Notification
+        : _isFullscreen ? IslandVisualState.Tucked
+        : IslandVisualState.Compact;
 
     public event Action<IslandVisualState>? StateChanged;
 
@@ -132,7 +139,7 @@ public sealed class HoverStateMachine : IDisposable
     /// </summary>
     public void OnDragOver()
     {
-        if (_disposed || State is not (IslandVisualState.Compact or IslandVisualState.Expanded))
+        if (_disposed || State is not (IslandVisualState.Compact or IslandVisualState.Expanded or IslandVisualState.Notification))
         {
             return;
         }
@@ -202,8 +209,7 @@ public sealed class HoverStateMachine : IDisposable
 
         if (State == IslandVisualState.Expanded)
         {
-            var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
-            TransitionTo(restState);
+            TransitionTo(RestState);
         }
     }
 
@@ -213,8 +219,7 @@ public sealed class HoverStateMachine : IDisposable
         {
             if (!_disposed && !_isPointerInside && !_isCollapseLocked && State == IslandVisualState.Expanded)
             {
-                var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
-                TransitionTo(restState);
+                TransitionTo(RestState);
             }
         });
     }
@@ -274,14 +279,48 @@ public sealed class HoverStateMachine : IDisposable
         {
             if (!_disposed && State == IslandVisualState.PassivePeek)
             {
-                var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
-                TransitionTo(restState);
+                TransitionTo(RestState);
             }
         });
 
         if (State == IslandVisualState.Tucked)
         {
             TransitionTo(IslandVisualState.PassivePeek);
+        }
+    }
+
+    /// <summary>
+    /// Grows the resting island (also a tucked one) into a notification. An expanded island stays as it is
+    /// and falls back to the notification if it collapses while one is still showing.
+    /// </summary>
+    public void ShowNotification()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _isNotificationActive = true;
+        if (State != IslandVisualState.Expanded)
+        {
+            _hoverInTimer.Stop();
+            _passivePeekTimer.Stop();
+            _hotzoneEnteredAt = null;
+            TransitionTo(IslandVisualState.Notification);
+        }
+    }
+
+    public void EndNotification()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _isNotificationActive = false;
+        if (State == IslandVisualState.Notification)
+        {
+            TransitionTo(RestState);
         }
     }
 
@@ -301,6 +340,7 @@ public sealed class HoverStateMachine : IDisposable
             _hoverOutTimer.Stop();
             _passivePeekTimer.Stop();
             _isPointerInside = false;
+            _isNotificationActive = false;
             TransitionTo(IslandVisualState.Tucked);
         }
         else if (State is IslandVisualState.Tucked or IslandVisualState.PassivePeek)

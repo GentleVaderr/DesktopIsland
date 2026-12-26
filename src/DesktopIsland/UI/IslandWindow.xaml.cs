@@ -16,7 +16,7 @@ namespace DesktopIsland.UI;
 public partial class IslandWindow : Window
 {
     public const double HostWidthDip = 500;
-    public const double HostHeightDip = 324;
+    public const double HostHeightDip = 356;
 
     private const double CompactIdleWidth = 180;
     private const double CompactIdleHeight = 32;
@@ -37,6 +37,11 @@ public partial class IslandWindow : Window
     private const double CompactHudHeight = 36;
     private const double ExpandedWidth = 464;
     private const double ExpandedHeight = 286;
+    private const double NotificationBannerHeight = 36;
+    private const double NotificationWidth = 420;
+    private const double NotificationHeight = 100;
+    private const double DiscreetNotificationWidth = 220;
+    private const double DiscreetNotificationHeight = 36;
     private const double TuckedWidth = 120;
     private const double TuckedHeight = 5;
     private const double TuckHotzoneHeightDip = 8;
@@ -61,6 +66,7 @@ public partial class IslandWindow : Window
     private MonitorInfo _monitor;
     private nint _hwnd;
     private int _animationGeneration;
+    private bool _isHoldingNotification;
     private IslandVisualState _previousState = IslandVisualState.Compact;
 
     public FocusController FocusController => _focusController;
@@ -88,6 +94,7 @@ public partial class IslandWindow : Window
         _shellViewModel.PomodoroCompactBadgeChanged += OnPomodoroCompactBadgeChanged;
         _shellViewModel.PomodoroCompleted += OnPomodoroCompleted;
         _shellViewModel.ActiveTabChanged += OnActiveTabChanged;
+        _shellViewModel.Notifications.PresentationChanged += OnNotificationPresentationChanged;
 
         _tuckPollTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -200,11 +207,77 @@ public partial class IslandWindow : Window
     private void OnPillMouseEnter(object sender, MouseEventArgs e)
     {
         _hoverStateMachine.OnPointerEnter();
+        SetNotificationHovered(_hoverStateMachine.State == IslandVisualState.Notification);
     }
 
     private void OnPillMouseLeave(object sender, MouseEventArgs e)
     {
+        SetNotificationHovered(false);
         _hoverStateMachine.OnPointerLeave();
+    }
+
+    private double CurrentExpandedHeight =>
+        ExpandedHeight + (_shellViewModel.Notifications.IsPresenting ? NotificationBannerHeight : 0);
+
+    // Only the window that set the hold may clear it; the other monitors share the same view model.
+    private void SetNotificationHovered(bool hovered)
+    {
+        if (_isHoldingNotification != hovered)
+        {
+            _isHoldingNotification = hovered;
+            _shellViewModel.Notifications.SetHovered(hovered);
+        }
+    }
+
+    private void OnNotificationPresentationChanged()
+    {
+        if (!_shellViewModel.Notifications.IsPresenting)
+        {
+            _hoverStateMachine.EndNotification();
+        }
+        else if (_hoverStateMachine.State == IslandVisualState.Notification)
+        {
+            // The next queued notification may need the other layout.
+            ApplyNotificationLayout();
+        }
+        else
+        {
+            _hoverStateMachine.ShowNotification();
+        }
+
+        if (_hoverStateMachine.State == IslandVisualState.Expanded)
+        {
+            AnimateToExpanded(useSpring: false);
+        }
+    }
+
+    private void ApplyNotificationLayout()
+    {
+        var discreet = _shellViewModel.Notifications.IsDiscreet;
+        ApplyClickThrough(discreet);
+        SetNotificationHovered(!discreet && PillHitArea.IsMouseOver);
+        AnimatePill(
+            targetWidth: discreet ? DiscreetNotificationWidth : NotificationWidth,
+            targetHeight: discreet ? DiscreetNotificationHeight : NotificationHeight,
+            targetMargin: NormalMargin,
+            targetCornerRadius: CompactRadius,
+            targetOpacity: 1.0,
+            borderThickness: new Thickness(1),
+            durationMs: 260,
+            useSpring: !discreet);
+    }
+
+    private void AnimateToExpanded(bool useSpring)
+    {
+        AnimatePill(
+            targetWidth: ExpandedWidth,
+            targetHeight: CurrentExpandedHeight,
+            targetMargin: NormalMargin,
+            targetCornerRadius: ExpandedRadius,
+            targetOpacity: 1.0,
+            borderThickness: new Thickness(1),
+            durationMs: 280,
+            useSpring: useSpring);
     }
 
     // Preview (tunneling) events run before the TextBoxes, which would otherwise refuse file drops.
@@ -317,7 +390,7 @@ public partial class IslandWindow : Window
         }
 
         if (NativeMethods.GetCursorPos(out var pt)
-            && !_monitor.GetTopCenterHotzonePx(ExpandedWidth, NormalMargin.Top + ExpandedHeight).Contains(pt.X, pt.Y))
+            && !_monitor.GetTopCenterHotzonePx(ExpandedWidth, NormalMargin.Top + CurrentExpandedHeight).Contains(pt.X, pt.Y))
         {
             _postDragTimer.Stop();
             Mouse.Synchronize();
@@ -520,6 +593,11 @@ public partial class IslandWindow : Window
         }
 
         ApplyClickThrough(isClickThrough);
+        if (previous == IslandVisualState.Notification)
+        {
+            SetNotificationHovered(false);
+        }
+
         CompactTitleMarquee.IsActive = state is IslandVisualState.Compact or IslandVisualState.PassivePeek;
         ExpandedMediaView.IsExpandedActive = state == IslandVisualState.Expanded;
         PeekTopBridge.Visibility = state == IslandVisualState.Expanded
@@ -558,15 +636,7 @@ public partial class IslandWindow : Window
                 break;
 
             case IslandVisualState.Expanded:
-                AnimatePill(
-                    targetWidth: ExpandedWidth,
-                    targetHeight: ExpandedHeight,
-                    targetMargin: NormalMargin,
-                    targetCornerRadius: ExpandedRadius,
-                    targetOpacity: 1.0,
-                    borderThickness: new Thickness(1),
-                    durationMs: 280,
-                    useSpring: true);
+                AnimateToExpanded(useSpring: true);
                 CrossFadeContent(generation, compactVisible: false, expandedVisible: true, tuckVisible: false);
 
                 if (previous is IslandVisualState.Tucked or IslandVisualState.PassivePeek)
@@ -576,12 +646,17 @@ public partial class IslandWindow : Window
                     Mouse.Synchronize();
 
                     if (NativeMethods.GetCursorPos(out var pt)
-                        && !_monitor.GetTopCenterHotzonePx(ExpandedWidth, NormalMargin.Top + ExpandedHeight).Contains(pt.X, pt.Y))
+                        && !_monitor.GetTopCenterHotzonePx(ExpandedWidth, NormalMargin.Top + CurrentExpandedHeight).Contains(pt.X, pt.Y))
                     {
                         _hoverStateMachine.OnPointerLeave();
                     }
                 }
 
+                break;
+
+            case IslandVisualState.Notification:
+                ApplyNotificationLayout();
+                CrossFadeContent(generation, compactVisible: false, expandedVisible: false, tuckVisible: false, notificationVisible: true);
                 break;
 
             case IslandVisualState.Tucked:
@@ -640,8 +715,9 @@ public partial class IslandWindow : Window
         PillRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, duration) { EasingFunction = smoothEase });
     }
 
-    private void CrossFadeContent(int generation, bool compactVisible, bool expandedVisible, bool tuckVisible)
+    private void CrossFadeContent(int generation, bool compactVisible, bool expandedVisible, bool tuckVisible, bool notificationVisible = false)
     {
+        AnimateContentLayer(NotificationContent, notificationVisible, generation);
         AnimateContentLayer(CompactContent, compactVisible, generation);
         AnimateContentLayer(ExpandedContent, expandedVisible, generation);
         AnimateContentLayer(TuckStrip, tuckVisible, generation);
@@ -699,6 +775,8 @@ public partial class IslandWindow : Window
         _shellViewModel.PomodoroCompactBadgeChanged -= OnPomodoroCompactBadgeChanged;
         _shellViewModel.PomodoroCompleted -= OnPomodoroCompleted;
         _shellViewModel.ActiveTabChanged -= OnActiveTabChanged;
+        _shellViewModel.Notifications.PresentationChanged -= OnNotificationPresentationChanged;
+        SetNotificationHovered(false);
         _focusController.TextInputActiveChanged -= OnTextInputActiveChanged;
         _focusController.CollapseRequested -= OnFocusCollapseRequested;
         _hoverStateMachine.StateChanged -= OnVisualStateChanged;

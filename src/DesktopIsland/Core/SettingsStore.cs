@@ -15,7 +15,9 @@ public sealed record AppSettings(
     bool PomodoroChimeEnabled = true,
     bool ShowPetInCompactIsland = true,
     double BackgroundOpacity = ThemeService.DefaultOpacity,
-    CustomThemeColors? CustomColors = null)
+    CustomThemeColors? CustomColors = null,
+    bool NotificationsEnabled = false,
+    bool NotificationSoundEnabled = true)
 {
     public AppSettings Normalized() => this with
     {

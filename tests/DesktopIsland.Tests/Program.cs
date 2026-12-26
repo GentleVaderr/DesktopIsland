@@ -3,6 +3,7 @@ using DesktopIsland.Core;
 using DesktopIsland.Modules;
 using DesktopIsland.Modules.Clipboard;
 using DesktopIsland.Modules.HardwareHud;
+using DesktopIsland.Modules.Notifications;
 using DesktopIsland.Modules.VirtualPet;
 using DesktopIsland.Services;
 using DesktopIsland.UI;
@@ -1591,6 +1592,243 @@ Run("Shelf: drop effect never moves and sizes format cleanly", () =>
     AssertEqual("1,5 MB", ShelfItemViewModel.FormatSize(1536 * 1024));
 });
 
+Run("HoverStateMachine: notification surfaces from compact and tucked, waits behind an expanded panel", () =>
+{
+    var timers = new List<ManualTimer>();
+    using var sm = new HoverStateMachine(() =>
+    {
+        var t = new ManualTimer();
+        timers.Add(t);
+        return t;
+    });
+
+    sm.OnPointerEnter();
+    sm.ShowNotification();
+    AssertEqual(IslandVisualState.Notification, sm.State);
+    AssertTrue(!timers[0].IsRunning, "Pending hover-in must not replace the notification");
+    sm.EndNotification();
+    AssertEqual(IslandVisualState.Compact, sm.State);
+
+    sm.SetFullscreen(true);
+    sm.ShowNotification();
+    AssertEqual(IslandVisualState.Notification, sm.State, "Fullscreen still shows notifications");
+    sm.EndNotification();
+    AssertEqual(IslandVisualState.Tucked, sm.State, "Returns to the tucked strip");
+    sm.SetFullscreen(false);
+
+    sm.OnPointerEnter();
+    timers[0].Trigger();
+    sm.ShowNotification();
+    AssertEqual(IslandVisualState.Expanded, sm.State, "An open panel is not interrupted");
+    sm.OnPointerLeave();
+    timers[1].Trigger();
+    AssertEqual(IslandVisualState.Notification, sm.State, "Collapses to the active notification");
+    sm.SetFullscreen(true);
+    AssertEqual(IslandVisualState.Tucked, sm.State);
+});
+
+Run("DoNotDisturbService: silences, restores the original, survives a crash, respects user changes", () =>
+{
+    var marker = Path.Combine(Path.GetTempPath(), "DesktopIslandDnd_" + Guid.NewGuid().ToString("N"), "dnd.txt");
+    const string original = "Microsoft.QuietHoursProfile.Unrestricted";
+    const string priority = "Microsoft.QuietHoursProfile.PriorityOnly";
+    try
+    {
+        var profile = new FakeQuietHours { Value = original };
+        DoNotDisturbService Create() => new(profile, marker, TimeSpan.Zero);
+
+        AssertTrue(Create().Release(), "Nothing to restore");
+        AssertEqual(0, profile.Writes, "Never touches Windows without a saved original");
+
+        AssertTrue(Create().Acquire(), "Acquire");
+        AssertTrue(Create().Acquire(), "Acquire again, as after a crash");
+        AssertEqual(DoNotDisturbService.SilentProfile, profile.Value);
+        AssertTrue(Create().Release(), "Release");
+        AssertEqual(original, profile.Value, "Original restored by a new instance");
+        AssertTrue(!File.Exists(marker), "Marker removed");
+
+        Create().Acquire();
+        profile.Value = priority;
+        Create().Release();
+        AssertEqual(priority, profile.Value, "A change made by the user is kept");
+
+        profile.Value = original;
+        profile.IgnoreWrites = true;
+        AssertTrue(!Create().Acquire(), "Reports when Windows ignores the change");
+    }
+    finally
+    {
+        Directory.Delete(Path.GetDirectoryName(marker)!, recursive: true);
+    }
+});
+
+Run("NotificationService: baseline is silent, new items announced, Windows restored on failure and stop", () =>
+{
+    var marker = Path.Combine(Path.GetTempPath(), "DesktopIslandDnd_" + Guid.NewGuid().ToString("N"), "dnd.txt");
+    const string original = "Microsoft.QuietHoursProfile.Unrestricted";
+    try
+    {
+        var profile = new FakeQuietHours { Value = original };
+        var source = new FakeNotificationSource();
+        source.Entries = [FakeNotificationSource.Entry(1)];
+        using var service = new NotificationService(
+            null, source, new DoNotDisturbService(profile, marker, TimeSpan.Zero), TimeSpan.FromMilliseconds(5));
+        var fresh = new System.Collections.Concurrent.ConcurrentQueue<uint>();
+        var updates = 0;
+        service.Updated += (_, added) =>
+        {
+            foreach (var entry in added)
+            {
+                fresh.Enqueue(entry.Id);
+            }
+
+            Interlocked.Increment(ref updates);
+        };
+        void Until(Func<bool> condition, string message) =>
+            AssertTrue(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(5)), message);
+
+        source.AccessAllowed = false;
+        service.SetEnabled(true);
+        Until(() => service.State == NotificationServiceState.AccessDenied, "Denied");
+        AssertEqual(0, profile.Writes, "Windows stays untouched without access");
+        service.SetEnabled(false);
+
+        source.AccessAllowed = true;
+        service.SetEnabled(true);
+        Until(() => service.State == NotificationServiceState.Active && updates > 0, "Active");
+        AssertEqual(DoNotDisturbService.SilentProfile, profile.Value);
+        AssertEqual(0, fresh.Count, "Existing notifications are not announced");
+
+        source.Entries = [FakeNotificationSource.Entry(1), FakeNotificationSource.Entry(2)];
+        Until(() => !fresh.IsEmpty, "New notification");
+        AssertEqual("2", string.Join(",", fresh));
+
+        source.Fail = true;
+        Until(() => service.State == NotificationServiceState.ReadFailed, "Failure noticed");
+        AssertEqual(original, profile.Value, "Windows banners return when reading fails");
+        source.Fail = false;
+        Until(() => service.State == NotificationServiceState.Active, "Recovers");
+        AssertEqual(DoNotDisturbService.SilentProfile, profile.Value);
+
+        service.Dispose();
+        AssertEqual(original, profile.Value, "Restored before exit");
+    }
+    finally
+    {
+        Directory.Delete(Path.GetDirectoryName(marker)!, recursive: true);
+    }
+});
+
+Run("NotificationsViewModel: queue, hover hold, removal, discreet mode in games, sound switch", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "DesktopIslandDnd_" + Guid.NewGuid().ToString("N"));
+    var source = new FakeNotificationSource();
+    var timers = new List<ManualTimer>();
+    var sounds = 0;
+    var playing = false;
+    var service = new NotificationService(
+        null,
+        source,
+        new DoNotDisturbService(new FakeQuietHours(), Path.Combine(root, "dnd.txt"), TimeSpan.Zero),
+        TimeSpan.FromMilliseconds(5));
+    using var vm = new NotificationsViewModel(
+        service,
+        () =>
+        {
+            var t = new ManualTimer();
+            timers.Add(t);
+            return t;
+        },
+        () => playing,
+        () => sounds++);
+    var update = typeof(NotificationsViewModel).GetMethod(
+        "OnUpdated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    var e = Enumerable.Range(0, 5).Select(i => FakeNotificationSource.Entry((uint)i)).ToArray();
+    void Push(NotificationEntry[] all, params NotificationEntry[] added) => update.Invoke(vm, [all, added]);
+
+    Push([e[0]]);
+    AssertTrue(!vm.IsPresenting && vm.Items.Count == 1 && sounds == 0, "Baseline is only listed");
+
+    Push([e[0], e[1], e[2]], e[1], e[2]);
+    AssertEqual(1, sounds, "One sound per batch");
+    AssertEqual(e[1], vm.Current!.Entry);
+    AssertEqual(e[2], vm.Items[0].Entry, "Newest first");
+    AssertEqual(NotificationsViewModel.QueuedDuration, timers[0].LastInterval, "Shorter while others wait");
+
+    vm.SetHovered(true);
+    AssertTrue(!timers[0].IsRunning, "Hover holds the notification");
+    vm.SetHovered(false);
+    AssertEqual(NotificationsViewModel.AfterHoverDuration, timers[0].LastInterval);
+    timers[0].Trigger();
+    AssertEqual(e[2], vm.Current!.Entry, "Next in queue");
+
+    vm.RemoveItemCommand.Execute(vm.Current);
+    AssertTrue(!vm.IsPresenting && vm.Items.Count == 2, "Removing the presented item ends it");
+    Push([e[0], e[1], e[2]]);
+    AssertEqual(2, vm.Items.Count, "A stale read does not bring a removed item back");
+
+    playing = true;
+    vm.SoundEnabled = false;
+    Push([e[0], e[1], e[3]], e[3]);
+    AssertTrue(vm.IsPresenting && vm.IsDiscreet, "Discreet in games");
+    AssertEqual(NotificationsViewModel.DiscreetDuration, timers[0].LastInterval);
+    AssertEqual(1, sounds, "Sound switched off");
+    Push([e[0], e[1]]);
+    AssertTrue(!vm.IsPresenting, "Ends when handled elsewhere");
+
+    vm.ClearCommand.Execute(null);
+    AssertTrue(!vm.HasItems, "Cleared");
+    AssertTrue(SpinWait.SpinUntil(() => source.Removed.Count == 3, TimeSpan.FromSeconds(5)), "Also removed from Windows");
+    service.Dispose();
+});
+
+Run("GameDetector: games are discreet, videos and browsers are not", () =>
+{
+    bool Known(string path) => path.EndsWith("known.exe", StringComparison.OrdinalIgnoreCase);
+    AssertTrue(GameDetector.IsGame(@"D:\SteamLibrary\steamapps\common\X\x.exe", false, Known), "Steam");
+    AssertTrue(GameDetector.IsGame(@"C:\Any\known.exe", false, Known), "Known to Game Bar");
+    AssertTrue(GameDetector.IsGame(@"C:\Any\other.exe", true, Known), "Exclusive fullscreen");
+    AssertTrue(GameDetector.IsGame(null, false, Known), "Protected process");
+    AssertTrue(!GameDetector.IsGame(@"C:\Any\other.exe", false, Known), "Normal app");
+    AssertTrue(!GameDetector.IsGame(@"C:\Google\chrome.exe", true, _ => true), "Browser");
+});
+
+Run("PixelIconFactory: crops padding, separates symbol from tile, ignores empty icons", () =>
+{
+    // 32x32 with 8px padding: a 16x16 tile holding a 4x4 symbol in its middle.
+    System.Windows.Media.Imaging.BitmapSource Icon(byte tile, byte symbol)
+    {
+        var px = new byte[32 * 32 * 4];
+        for (var y = 8; y < 24; y++)
+        {
+            for (var x = 8; x < 24; x++)
+            {
+                var p = (y * 32 + x) * 4;
+                px[p] = px[p + 1] = px[p + 2] = x is >= 14 and < 18 && y is >= 14 and < 18 ? symbol : tile;
+                px[p + 3] = 255;
+            }
+        }
+
+        return System.Windows.Media.Imaging.BitmapSource.Create(
+            32, 32, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, px, 32 * 4);
+    }
+
+    foreach (var (tile, symbol) in new[] { ((byte)30, (byte)250), ((byte)250, (byte)30) })
+    {
+        var mask = PixelIconFactory.Create(Icon(tile, symbol))!;
+        const int size = PixelIconFactory.GridSize * PixelIconFactory.BlockSize;
+        var px = new byte[size * size * 4];
+        AssertEqual(size, mask.PixelWidth);
+        mask.CopyPixels(px, size * 4, 0);
+        AssertTrue(px[3] is > 0 and < 100, "Tile is dim and reaches the edge");
+        AssertEqual((byte)255, px[(size / 2 * size + size / 2) * 4 + 3], "Symbol glows");
+    }
+
+    var empty = System.Windows.Media.Imaging.BitmapSource.Create(
+        8, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[8 * 8 * 4], 8 * 4);
+    AssertTrue(PixelIconFactory.Create(empty) is null, "Falls back to the letter");
+});
+
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");
 return failures.Count == 0 ? 0 : 1;
 
@@ -1619,6 +1857,43 @@ sealed class InMemoryStartupRegistryStore : IStartupRegistryStore
         LastValueName = valueName;
         _values.Remove((subKeyPath, valueName));
     }
+}
+
+sealed class FakeQuietHours : IQuietHoursProfile
+{
+    public string Value { get; set; } = "Microsoft.QuietHoursProfile.Unrestricted";
+    public int Writes { get; private set; }
+    public bool IgnoreWrites { get; set; }
+
+    public string Get() => Value;
+
+    public void Set(string profile)
+    {
+        Writes++;
+        if (!IgnoreWrites)
+        {
+            Value = profile;
+        }
+    }
+}
+
+sealed class FakeNotificationSource : INotificationSource
+{
+    public volatile bool AccessAllowed = true;
+    public volatile bool Fail;
+    public volatile NotificationEntry[] Entries = [];
+    public System.Collections.Concurrent.ConcurrentQueue<uint> Removed { get; } = new();
+
+    public static NotificationEntry Entry(uint id) =>
+        new(id, DateTimeOffset.UnixEpoch.AddSeconds(id), "app", "App", $"Title {id}", "Body");
+
+    public Task<bool> RequestAccessAsync() => Task.FromResult(AccessAllowed);
+
+    public Task<IReadOnlyList<NotificationEntry>> ReadAsync() => Fail
+        ? Task.FromException<IReadOnlyList<NotificationEntry>>(new InvalidOperationException("fail"))
+        : Task.FromResult<IReadOnlyList<NotificationEntry>>(Entries);
+
+    public void Remove(uint id) => Removed.Enqueue(id);
 }
 
 sealed class ManualTimer : IDebounceTimer

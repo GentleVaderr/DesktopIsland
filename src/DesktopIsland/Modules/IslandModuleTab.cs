@@ -9,7 +9,8 @@ public enum IslandModuleId
     Notes,
     Pomodoro,
     Calendar,
-    VirtualPet
+    VirtualPet,
+    Notifications
 }
 
 public sealed class IslandModuleTab : ObservableObject

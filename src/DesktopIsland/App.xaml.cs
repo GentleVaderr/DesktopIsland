@@ -20,6 +20,7 @@ public partial class App : Application
     private PomodoroService? _pomodoroService;
     private GoogleCalendarService? _googleCalendarService;
     private VirtualPetService? _virtualPetService;
+    private NotificationService? _notificationService;
     private IslandShellViewModel? _shellViewModel;
     private WindowManager? _windowManager;
     private TrayService? _trayService;
@@ -58,6 +59,12 @@ public partial class App : Application
 
         _googleCalendarService = new GoogleCalendarService();
         _virtualPetService = new VirtualPetService(_mediaService, Dispatcher);
+        _notificationService = new NotificationService(Dispatcher);
+        if (!_settings.NotificationsEnabled)
+        {
+            // While enabled, the saved setting may belong to another running instance.
+            _notificationService.RecoverAfterCrash();
+        }
 
         _shellViewModel = new IslandShellViewModel(
             _mediaService,
@@ -69,6 +76,7 @@ public partial class App : Application
             _pomodoroService,
             _googleCalendarService,
             _virtualPetService,
+            _notificationService,
             Dispatcher);
         _shellViewModel.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
 
@@ -85,6 +93,7 @@ public partial class App : Application
         _audioVisualizerService.Start();
         _audioControlService.Start();
         _ = _shellViewModel.Calendar.InitializeAsync();
+        ApplyNotificationSettings();
 
         _trayService = new TrayService();
         _trayService.SetVisibleState(_settings.IsVisible);
@@ -102,6 +111,7 @@ public partial class App : Application
 
         _settingsWindow = null;
         _shellViewModel?.FlushPendingState();
+        _notificationService?.Dispose();
         if (_pomodoroService is not null)
         {
             _pomodoroService.ConfigChanged -= OnPomodoroConfigChanged;
@@ -154,6 +164,7 @@ public partial class App : Application
             || _windowManager is null
             || _googleCalendarService is null
             || _virtualPetService is null
+            || _notificationService is null
             || _startupService is null)
         {
             return;
@@ -175,6 +186,7 @@ public partial class App : Application
             _monitorService,
             _googleCalendarService,
             _virtualPetService,
+            _notificationService,
             _startupService,
             _settings,
             OnSettingsUpdated);
@@ -195,8 +207,20 @@ public partial class App : Application
         _shellViewModel?.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
         _windowManager?.ApplySettings(_settings);
         _trayService?.SetVisibleState(_settings.IsVisible);
+        ApplyNotificationSettings();
         _settingsWindow?.RefreshState(_settings);
         _settingsStore?.Save(_settings);
+    }
+
+    private void ApplyNotificationSettings()
+    {
+        if (_shellViewModel is not null)
+        {
+            _shellViewModel.Notifications.SoundEnabled = _settings.NotificationSoundEnabled;
+        }
+
+        // A hidden island cannot show anything, so Windows takes over again meanwhile.
+        _notificationService?.SetEnabled(_settings.NotificationsEnabled && _settings.IsVisible);
     }
 
     private void OnExitRequested()

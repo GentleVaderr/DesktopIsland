@@ -267,7 +267,10 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(nint hObject);
 
-    public static string? TryGetProcessExecutableName(uint processId)
+    public static string? TryGetProcessExecutableName(uint processId) =>
+        System.IO.Path.GetFileName(TryGetProcessPath(processId));
+
+    public static string? TryGetProcessPath(uint processId)
     {
         if (processId == 0)
         {
@@ -290,7 +293,7 @@ internal static class NativeMethods
                 return null;
             }
 
-            return System.IO.Path.GetFileName(buffer.ToString(0, size));
+            return buffer.ToString(0, size);
         }
         catch
         {
