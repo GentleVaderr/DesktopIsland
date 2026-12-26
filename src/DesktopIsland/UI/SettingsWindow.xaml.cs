@@ -11,6 +11,7 @@ public partial class SettingsWindow : Window
     private readonly MonitorService _monitorService;
     private readonly GoogleCalendarService _calendarService;
     private readonly VirtualPetService _virtualPetService;
+    private readonly StartupService _startupService;
     private readonly Action<AppSettings> _onSettingsChanged;
     private AppSettings _currentSettings = new AppSettings().Normalized();
     private IReadOnlyList<ThemePalette> _palettes = Array.Empty<ThemePalette>();
@@ -21,12 +22,14 @@ public partial class SettingsWindow : Window
         MonitorService monitorService,
         GoogleCalendarService calendarService,
         VirtualPetService virtualPetService,
+        StartupService startupService,
         AppSettings initialSettings,
         Action<AppSettings> onSettingsChanged)
     {
         _monitorService = monitorService;
         _calendarService = calendarService;
         _virtualPetService = virtualPetService;
+        _startupService = startupService;
         _currentSettings = initialSettings.Normalized();
         _onSettingsChanged = onSettingsChanged;
 
@@ -60,6 +63,7 @@ public partial class SettingsWindow : Window
             ShowOnAllMonitorsCheckBox.IsChecked = normalized.ShowOnAllMonitors;
             MonitorComboBox.IsEnabled = !normalized.ShowOnAllMonitors;
             VisibleCheckBox.IsChecked = normalized.IsVisible;
+            StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled();
             ShowPetInCompactCheckBox.IsChecked = normalized.ShowPetInCompactIsland;
 
             SelectMonitorInCombo(normalized.TargetMonitorDeviceName);
@@ -413,6 +417,28 @@ public partial class SettingsWindow : Window
         }
 
         EmitUpdate(_currentSettings with { IsVisible = VisibleCheckBox.IsChecked == true });
+    }
+
+    private void OnStartWithWindowsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || StartWithWindowsCheckBox is null || _startupService is null)
+        {
+            return;
+        }
+
+        var desired = StartWithWindowsCheckBox.IsChecked == true;
+        if (!_startupService.SetEnabled(desired))
+        {
+            _isUpdatingUi = true;
+            try
+            {
+                StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled();
+            }
+            finally
+            {
+                _isUpdatingUi = false;
+            }
+        }
     }
 
     private void OnCompactPetChanged(object sender, RoutedEventArgs e)

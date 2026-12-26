@@ -1,16 +1,14 @@
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using DesktopIsland.Core;
 using DesktopIsland.Services;
 using DesktopIsland.UI;
-using DesktopIsland.UI.Themes;
 
 namespace DesktopIsland;
 
 public partial class App : Application
 {
     private SettingsStore? _settingsStore;
+    private StartupService? _startupService;
     private MonitorService? _monitorService;
     private FullscreenMonitorService? _fullscreenService;
     private MediaService? _mediaService;
@@ -35,6 +33,7 @@ public partial class App : Application
 
         _settingsStore = new SettingsStore();
         _settings = _settingsStore.Load();
+        _startupService = new StartupService();
 
         ThemeService.ApplyTheme(this, _settings);
 
@@ -93,13 +92,26 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.Close();
+        }
+
+        _settingsWindow = null;
         _shellViewModel?.FlushPendingState();
         if (_pomodoroService is not null)
         {
             _pomodoroService.ConfigChanged -= OnPomodoroConfigChanged;
         }
 
-        _trayService?.Dispose();
+        if (_trayService is not null)
+        {
+            _trayService.ToggleVisibilityRequested -= OnToggleVisibilityRequested;
+            _trayService.SettingsRequested -= OnSettingsRequested;
+            _trayService.ExitRequested -= OnExitRequested;
+            _trayService.Dispose();
+        }
+
         _fullscreenService?.Dispose();
         _windowManager?.Dispose();
         _shellViewModel?.Dispose();
@@ -135,7 +147,11 @@ public partial class App : Application
 
     private void OnSettingsRequested()
     {
-        if (_monitorService is null || _windowManager is null || _googleCalendarService is null || _virtualPetService is null)
+        if (_monitorService is null
+            || _windowManager is null
+            || _googleCalendarService is null
+            || _virtualPetService is null
+            || _startupService is null)
         {
             return;
         }
@@ -152,7 +168,13 @@ public partial class App : Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_monitorService, _googleCalendarService, _virtualPetService, _settings, OnSettingsUpdated);
+        _settingsWindow = new SettingsWindow(
+            _monitorService,
+            _googleCalendarService,
+            _virtualPetService,
+            _startupService,
+            _settings,
+            OnSettingsUpdated);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();
@@ -188,7 +210,7 @@ public partial class App : Application
     {
         DispatcherUnhandledException += (_, args) =>
         {
-            LogUnhandledException("Dispatcher", args.Exception);
+            CrashLogger.LogException("Dispatcher", args.Exception, isTerminating: false);
             args.Handled = true;
         };
 
@@ -196,32 +218,18 @@ public partial class App : Application
         {
             if (args.ExceptionObject is Exception ex)
             {
-                LogUnhandledException("AppDomain", ex);
+                CrashLogger.LogException("AppDomain", ex, isTerminating: args.IsTerminating);
+            }
+            else
+            {
+                CrashLogger.LogRaw("AppDomain", args.ExceptionObject?.ToString() ?? "Unknown unhandled exception", isTerminating: args.IsTerminating);
             }
         };
 
         TaskScheduler.UnobservedTaskException += (_, args) =>
         {
-            LogUnhandledException("TaskScheduler", args.Exception);
+            CrashLogger.LogException("TaskScheduler", args.Exception, isTerminating: false);
             args.SetObserved();
         };
-    }
-
-    private static void LogUnhandledException(string source, Exception ex)
-    {
-        Debug.WriteLine($"[DesktopIsland:{source}] {ex}");
-        try
-        {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DesktopIsland");
-            Directory.CreateDirectory(dir);
-            var logPath = Path.Combine(dir, "errors.log");
-            File.AppendAllText(logPath, $"[{DateTimeOffset.Now:O}] [{source}] {ex}{Environment.NewLine}");
-        }
-        catch
-        {
-            // Never throw inside an unhandled exception handler.
-        }
     }
 }

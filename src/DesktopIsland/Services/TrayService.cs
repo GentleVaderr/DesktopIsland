@@ -1,3 +1,4 @@
+using System.Windows;
 using DesktopIsland.Core.Win32;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -6,8 +7,12 @@ namespace DesktopIsland.Services;
 
 public sealed class TrayService : IDisposable
 {
+    private static readonly Uri EmbeddedIconUri = new("pack://application:,,,/Assets/DesktopIsland.ico", UriKind.Absolute);
+
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ToolStripMenuItem _toggleVisibilityItem;
+    private readonly Forms.ToolStripMenuItem _settingsItem;
+    private readonly Forms.ToolStripMenuItem _exitItem;
     private readonly Drawing.Icon _icon;
     private readonly nint _hIcon;
     private bool _disposed;
@@ -18,23 +23,23 @@ public sealed class TrayService : IDisposable
 
     public TrayService()
     {
-        (_icon, _hIcon) = CreateRetroTrayIcon();
+        (_icon, _hIcon) = LoadTrayIcon();
 
         var menu = new Forms.ContextMenuStrip();
 
         _toggleVisibilityItem = new Forms.ToolStripMenuItem("Adayı Gizle");
-        _toggleVisibilityItem.Click += (_, _) => ToggleVisibilityRequested?.Invoke();
+        _toggleVisibilityItem.Click += OnToggleVisibilityClicked;
 
-        var settingsItem = new Forms.ToolStripMenuItem("Ayarlar");
-        settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
+        _settingsItem = new Forms.ToolStripMenuItem("Ayarlar");
+        _settingsItem.Click += OnSettingsClicked;
 
-        var exitItem = new Forms.ToolStripMenuItem("Çıkış");
-        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+        _exitItem = new Forms.ToolStripMenuItem("Çıkış");
+        _exitItem.Click += OnExitClicked;
 
         menu.Items.Add(_toggleVisibilityItem);
-        menu.Items.Add(settingsItem);
+        menu.Items.Add(_settingsItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(exitItem);
+        menu.Items.Add(_exitItem);
 
         _notifyIcon = new Forms.NotifyIcon
         {
@@ -44,7 +49,7 @@ public sealed class TrayService : IDisposable
             Visible = true
         };
 
-        _notifyIcon.DoubleClick += (_, _) => SettingsRequested?.Invoke();
+        _notifyIcon.DoubleClick += OnNotifyIconDoubleClick;
     }
 
     public void SetVisibleState(bool isVisible)
@@ -55,6 +60,32 @@ public sealed class TrayService : IDisposable
         }
 
         _toggleVisibilityItem.Text = isVisible ? "Adayı Gizle" : "Adayı Göster";
+    }
+
+    private void OnToggleVisibilityClicked(object? sender, EventArgs e) => ToggleVisibilityRequested?.Invoke();
+    private void OnSettingsClicked(object? sender, EventArgs e) => SettingsRequested?.Invoke();
+    private void OnExitClicked(object? sender, EventArgs e) => ExitRequested?.Invoke();
+    private void OnNotifyIconDoubleClick(object? sender, EventArgs e) => SettingsRequested?.Invoke();
+
+    private static (Drawing.Icon Icon, nint Handle) LoadTrayIcon()
+    {
+        try
+        {
+            var resourceInfo = Application.GetResourceStream(EmbeddedIconUri);
+            if (resourceInfo?.Stream is not null)
+            {
+                using var stream = resourceInfo.Stream;
+                using var multiRes = new Drawing.Icon(stream);
+                var traySize = Forms.SystemInformation.SmallIconSize;
+                return (new Drawing.Icon(multiRes, traySize), 0);
+            }
+        }
+        catch
+        {
+            // Fall back to procedural retro icon if pack resources are unavailable.
+        }
+
+        return CreateRetroTrayIcon();
     }
 
     private static (Drawing.Icon Icon, nint Handle) CreateRetroTrayIcon()
@@ -86,6 +117,10 @@ public sealed class TrayService : IDisposable
         }
 
         _disposed = true;
+        _toggleVisibilityItem.Click -= OnToggleVisibilityClicked;
+        _settingsItem.Click -= OnSettingsClicked;
+        _exitItem.Click -= OnExitClicked;
+        _notifyIcon.DoubleClick -= OnNotifyIconDoubleClick;
         _notifyIcon.Visible = false;
         _notifyIcon.ContextMenuStrip?.Dispose();
         _notifyIcon.Dispose();

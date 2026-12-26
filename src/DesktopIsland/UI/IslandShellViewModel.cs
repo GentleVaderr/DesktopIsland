@@ -27,6 +27,7 @@ public enum CompactPresentationMode
 /// </summary>
 public sealed class IslandShellViewModel : ObservableObject, IDisposable
 {
+    private readonly AudioVisualizerService _visualizerService;
     private IslandModuleId _activeTab = IslandModuleId.MediaAudio;
     private CompactPresentationMode _compactMode = CompactPresentationMode.Idle;
     private bool _isPassiveMediaPeek;
@@ -47,6 +48,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         VirtualPetService virtualPetService,
         Dispatcher dispatcher)
     {
+        _visualizerService = visualizerService;
         HardwareHud = new HardwareHudViewModel(audioControlService, dispatcher);
         Media = new MediaViewModel(mediaService, visualizerService, HardwareHud, dispatcher);
         Clipboard = new ClipboardViewModel(clipboardService, dispatcher);
@@ -201,6 +203,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         _anyWindowExpanded = anyExpanded;
         _anyWindowCompact = anyCompact;
         _anyWindowUntuckedVisible = anyUntuckedVisible;
+        _visualizerService.SetSuspended(!anyUntuckedVisible);
         SyncPetActivity();
     }
 

@@ -185,7 +185,7 @@ public sealed class VirtualPetService : IDisposable
             {
                 Interval = LiveDecayInterval
             };
-            _decayTimer.Tick += (_, _) => Tick();
+            _decayTimer.Tick += OnDecayTimerTick;
             _decayTimer.Start();
 
             _actionEndTimer = new DispatcherTimer(DispatcherPriority.Normal, dispatcher);
@@ -731,6 +731,11 @@ public sealed class VirtualPetService : IDisposable
         SetMediaPlaying(mediaSnapshot.IsPlaying);
     }
 
+    private void OnDecayTimerTick(object? sender, EventArgs e)
+    {
+        Tick();
+    }
+
     private void OnActionEndTimerTick(object? sender, EventArgs e)
     {
         _actionEndTimer?.Stop();
@@ -1022,8 +1027,17 @@ public sealed class VirtualPetService : IDisposable
         FlushPendingSave();
         _disposed = true;
 
-        _decayTimer?.Stop();
-        _actionEndTimer?.Stop();
+        if (_decayTimer is not null)
+        {
+            _decayTimer.Stop();
+            _decayTimer.Tick -= OnDecayTimerTick;
+        }
+
+        if (_actionEndTimer is not null)
+        {
+            _actionEndTimer.Stop();
+            _actionEndTimer.Tick -= OnActionEndTimerTick;
+        }
 
         if (_mediaService is not null)
         {

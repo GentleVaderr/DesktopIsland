@@ -315,6 +315,7 @@ public sealed class MediaService : IDisposable
             session = _currentSession;
             _sessionManager = null;
             _currentSession = null;
+            _current = MediaSnapshot.Empty;
         }
 
         if (session is not null)

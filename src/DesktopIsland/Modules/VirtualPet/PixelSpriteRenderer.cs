@@ -31,6 +31,9 @@ public static class PixelSpriteRenderer
         "DesktopIsland",
         "Sprites");
 
+    private const int MaxBuiltInSpriteCacheEntries = 128;
+    private const int MaxParticleCacheEntries = 64;
+
     private static readonly ConcurrentDictionary<(PetSpecies, PetAnimationState, uint, uint), BitmapSource[]> BuiltInSpriteCache = new();
     private static readonly ConcurrentDictionary<(PetParticleKind, uint, uint), BitmapSource> ParticleCache = new();
     private static readonly ConcurrentDictionary<(string, PetSpecies, PetAnimationState), BitmapSource[]?> CustomSpriteCache = new();
@@ -58,8 +61,14 @@ public static class PixelSpriteRenderer
 
         var on = pixelColor ?? DefaultLavenderLcdPixel;
         var soft = mutedColor ?? DefaultLavenderLcdMuted;
+        var cacheKey = (species, state, PackColor(on), PackColor(soft));
+        if (!BuiltInSpriteCache.ContainsKey(cacheKey) && BuiltInSpriteCache.Count >= MaxBuiltInSpriteCacheEntries)
+        {
+            BuiltInSpriteCache.Clear();
+        }
+
         return BuiltInSpriteCache.GetOrAdd(
-            (species, state, PackColor(on), PackColor(soft)),
+            cacheKey,
             key => BuildFrames(key.Item1, key.Item2, on, soft));
     }
 
@@ -83,8 +92,14 @@ public static class PixelSpriteRenderer
     {
         var on = pixelColor ?? DefaultLavenderLcdPixel;
         var soft = mutedColor ?? DefaultLavenderLcdMuted;
+        var cacheKey = (kind, PackColor(on), PackColor(soft));
+        if (!ParticleCache.ContainsKey(cacheKey) && ParticleCache.Count >= MaxParticleCacheEntries)
+        {
+            ParticleCache.Clear();
+        }
+
         return ParticleCache.GetOrAdd(
-            (kind, PackColor(on), PackColor(soft)),
+            cacheKey,
             key => BuildParticleBitmap(key.Item1, on, soft));
     }
 

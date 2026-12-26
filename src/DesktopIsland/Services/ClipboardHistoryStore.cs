@@ -28,18 +28,22 @@ public sealed record ClipboardEntry(
 public sealed class ClipboardHistoryStore
 {
     public const int MaxItems = 20;
+    public const long DefaultMaxImageBytes = 12 * 1024 * 1024; // 12 MB total cap across cached clipboard PNGs
 
     private readonly List<ClipboardEntry> _items = new(MaxItems);
     private readonly int _maxItems;
+    private readonly long _maxImageBytes;
     private string? _lastCapturedHash;
     private string? _suppressedSelfCopyHash;
 
-    public ClipboardHistoryStore(int maxItems = MaxItems)
+    public ClipboardHistoryStore(int maxItems = MaxItems, long maxImageBytes = DefaultMaxImageBytes)
     {
         _maxItems = Math.Max(1, maxItems);
+        _maxImageBytes = Math.Max(1, maxImageBytes);
     }
 
     public IReadOnlyList<ClipboardEntry> Items => _items;
+    public long TotalImageBytes => _items.Sum(static item => (long)(item.ImagePngBytes?.Length ?? 0));
 
     public void MarkSelfCopy(string contentHash)
     {
@@ -104,6 +108,13 @@ public sealed class ClipboardHistoryStore
         return removed;
     }
 
+    public void ClearAll()
+    {
+        _items.Clear();
+        _lastCapturedHash = null;
+        _suppressedSelfCopyHash = null;
+    }
+
     public ClipboardEntry? FindById(Guid id) => _items.FirstOrDefault(x => x.Id == id);
 
     private void EnforceCap()
@@ -115,6 +126,30 @@ public sealed class ClipboardHistoryStore
             if (evictIndex < 0)
             {
                 evictIndex = _items.Count - 1;
+            }
+
+            _items.RemoveAt(evictIndex);
+        }
+
+        // Enforce total image memory budget to keep RAM < 80 MB over long sessions.
+        while (TotalImageBytes > _maxImageBytes && _items.Count > 1)
+        {
+            var evictIndex = _items.FindLastIndex(
+                _items.Count - 1,
+                _items.Count - 1,
+                x => x.Kind == ClipboardEntryKind.Image && !x.IsPinned);
+
+            if (evictIndex <= 0)
+            {
+                evictIndex = _items.FindLastIndex(
+                    _items.Count - 1,
+                    _items.Count - 1,
+                    x => x.Kind == ClipboardEntryKind.Image);
+            }
+
+            if (evictIndex <= 0)
+            {
+                break;
             }
 
             _items.RemoveAt(evictIndex);
