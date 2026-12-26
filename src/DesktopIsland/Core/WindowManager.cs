@@ -31,7 +31,7 @@ public sealed class WindowManager : IDisposable
         _dispatcher = dispatcher;
 
         _monitorService.MonitorsChanged += OnMonitorsChanged;
-        _fullscreenService.FullscreenStateChanged += OnFullscreenStateChanged;
+        _fullscreenService.FullscreenMonitorChanged += OnFullscreenMonitorChanged;
     }
 
     public static IReadOnlyList<MonitorInfo> ResolveTargetMonitors(
@@ -103,7 +103,7 @@ public sealed class WindowManager : IDisposable
             if (_windows.TryGetValue(monitor.DeviceName, out var existing))
             {
                 existing.AnchorTo(monitor);
-                existing.SetFullscreenTucked(_fullscreenService.IsFullscreen(monitor.DeviceName));
+                ApplyFullscreenStateToWindow(existing, monitor.DeviceName, _fullscreenService.ActiveFullscreenMonitorHandle);
                 continue;
             }
 
@@ -113,7 +113,7 @@ public sealed class WindowManager : IDisposable
             island.VisualStateChanged += OnIslandVisualStateChanged;
             _windows[monitor.DeviceName] = island;
             island.Show();
-            island.SetFullscreenTucked(_fullscreenService.IsFullscreen(monitor.DeviceName));
+            ApplyFullscreenStateToWindow(island, monitor.DeviceName, _fullscreenService.ActiveFullscreenMonitorHandle);
         }
 
         EnsureClipboardListenerAttached();
@@ -133,6 +133,8 @@ public sealed class WindowManager : IDisposable
             _clipboardHookedHwnd = hwnd;
             _clipboardService.AttachWindow(hwnd);
         }
+
+        ApplyFullscreenStateToAllWindows(_fullscreenService.ActiveFullscreenMonitorHandle);
     }
 
     private void OnIslandHandleClosing(nint hwnd)
@@ -219,7 +221,7 @@ public sealed class WindowManager : IDisposable
         _dispatcher.BeginInvoke(DispatcherPriority.Background, _fullscreenService.EvaluateNow);
     }
 
-    private void OnFullscreenStateChanged(string monitorDeviceName, bool isFullscreen)
+    private void OnFullscreenMonitorChanged(nint fullscreenMonitorHandle)
     {
         if (_disposed)
         {
@@ -228,14 +230,35 @@ public sealed class WindowManager : IDisposable
 
         if (!_dispatcher.CheckAccess())
         {
-            _dispatcher.BeginInvoke(() => OnFullscreenStateChanged(monitorDeviceName, isFullscreen));
+            _dispatcher.BeginInvoke(() => OnFullscreenMonitorChanged(fullscreenMonitorHandle));
             return;
         }
 
-        if (_windows.TryGetValue(monitorDeviceName, out var window))
+        ApplyFullscreenStateToAllWindows(fullscreenMonitorHandle);
+    }
+
+    private void ApplyFullscreenStateToAllWindows(nint fullscreenMonitorHandle)
+    {
+        foreach (var (deviceName, window) in _windows)
         {
-            window.SetFullscreenTucked(isFullscreen);
+            ApplyFullscreenStateToWindow(window, deviceName, fullscreenMonitorHandle);
         }
+    }
+
+    private void ApplyFullscreenStateToWindow(IslandWindow window, string monitorDeviceName, nint fullscreenMonitorHandle)
+    {
+        // Prefer direct HMONITOR handle equality (zero coordinate/DPI math) once HWND exists.
+        if (window.Handle != 0)
+        {
+            var islandMonitor = FullscreenDetector.GetMonitorHandleForWindow(window.Handle);
+            if (islandMonitor != 0)
+            {
+                window.SetFullscreenTucked(fullscreenMonitorHandle != 0 && islandMonitor == fullscreenMonitorHandle);
+                return;
+            }
+        }
+
+        window.SetFullscreenTucked(_fullscreenService.IsFullscreen(monitorDeviceName));
     }
 
     public void Dispose()
@@ -247,7 +270,7 @@ public sealed class WindowManager : IDisposable
 
         _disposed = true;
         _monitorService.MonitorsChanged -= OnMonitorsChanged;
-        _fullscreenService.FullscreenStateChanged -= OnFullscreenStateChanged;
+        _fullscreenService.FullscreenMonitorChanged -= OnFullscreenMonitorChanged;
 
         foreach (var window in _windows.Values.ToArray())
         {

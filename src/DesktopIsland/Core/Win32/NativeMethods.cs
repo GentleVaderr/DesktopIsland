@@ -17,6 +17,7 @@ internal static class NativeMethods
     public const int MA_NOACTIVATE = 3;
 
     public static readonly nint HWND_TOPMOST = new(-1);
+    public static readonly nint DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
 
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOMOVE = 0x0002;
@@ -39,7 +40,9 @@ internal static class NativeMethods
         QUNS_APP = 7
     }
 
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
     public const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
@@ -170,6 +173,22 @@ internal static class NativeMethods
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessDpiAwarenessContext(nint value);
+
+    public static void TryEnablePerMonitorV2DpiAwareness()
+    {
+        try
+        {
+            _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+        catch
+        {
+            // Ignore failure if already locked by app.manifest or unavailable on older builds.
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetWindowPos(
         nint hWnd,
         nint hWndInsertAfter,
@@ -222,12 +241,106 @@ internal static class NativeMethods
         return length > 0 ? buffer.ToString(0, length) : string.Empty;
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetWindowTextW(nint hWnd, StringBuilder lpString, int nMaxCount);
+
+    public static string GetWindowTitle(nint hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return string.Empty;
+        }
+
+        var buffer = new StringBuilder(256);
+        var length = GetWindowTextW(hwnd, buffer, buffer.Capacity);
+        return length > 0 ? buffer.ToString(0, length) : string.Empty;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(nint hProcess, uint dwFlags, StringBuilder lpExeName, ref int lpdwSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint hObject);
+
+    public static string? TryGetProcessExecutableName(uint processId)
+    {
+        if (processId == 0)
+        {
+            return null;
+        }
+
+        nint hProcess = 0;
+        try
+        {
+            hProcess = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+            if (hProcess == 0)
+            {
+                return null;
+            }
+
+            var buffer = new StringBuilder(512);
+            var size = buffer.Capacity;
+            if (!QueryFullProcessImageNameW(hProcess, 0, buffer, ref size) || size <= 0)
+            {
+                return null;
+            }
+
+            return System.IO.Path.GetFileName(buffer.ToString(0, size));
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (hProcess != 0)
+            {
+                CloseHandle(hProcess);
+            }
+        }
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(
         nint hwnd,
         int dwAttribute,
         out int pvAttribute,
         int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(
+        nint hwnd,
+        int dwAttribute,
+        out RECT pvAttribute,
+        int cbAttribute);
+
+    public static bool TryGetExtendedFrameBounds(nint hwnd, out RECT rect)
+    {
+        rect = default;
+        if (hwnd == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var hr = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                out rect,
+                Marshal.SizeOf<RECT>());
+            return hr == 0 && rect.Right > rect.Left && rect.Bottom > rect.Top;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static bool IsWindowCloaked(nint hwnd)
     {
@@ -238,7 +351,7 @@ internal static class NativeMethods
 
         try
         {
-            var hr = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out var cloaked, sizeof(int));
+            var hr = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int));
             return hr == 0 && cloaked != 0;
         }
         catch

@@ -5,7 +5,7 @@ namespace DesktopIsland.Services;
 
 public sealed class FullscreenMonitorService : IDisposable
 {
-    private static readonly TimeSpan FallbackPollInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan FallbackPollInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly MonitorService _monitorService;
     private readonly Dispatcher _dispatcher;
@@ -18,11 +18,15 @@ public sealed class FullscreenMonitorService : IDisposable
 
     private nint _foregroundHook;
     private nint _moveSizeHook;
+    private nint _activeFullscreenMonitorHandle;
     private bool _started;
     private bool _fallbackPollingEnabled = true;
     private bool _disposed;
 
+    public nint ActiveFullscreenMonitorHandle => _activeFullscreenMonitorHandle;
+
     public event Action<string, bool>? FullscreenStateChanged;
+    public event Action<nint>? FullscreenMonitorChanged;
 
     public FullscreenMonitorService(MonitorService monitorService, Dispatcher dispatcher)
     {
@@ -107,6 +111,22 @@ public sealed class FullscreenMonitorService : IDisposable
         return _fullscreenByMonitor.TryGetValue(monitorDeviceName, out var isFullscreen) && isFullscreen;
     }
 
+    public bool IsFullscreenForWindow(nint islandHwnd)
+    {
+        if (_disposed || islandHwnd == 0)
+        {
+            return false;
+        }
+
+        var islandMonitor = FullscreenDetector.GetMonitorHandleForWindow(islandHwnd);
+        if (islandMonitor == 0)
+        {
+            return false;
+        }
+
+        return _activeFullscreenMonitorHandle != 0 && islandMonitor == _activeFullscreenMonitorHandle;
+    }
+
     public void EvaluateNow()
     {
         if (_disposed)
@@ -115,6 +135,14 @@ public sealed class FullscreenMonitorService : IDisposable
         }
 
         var snapshot = FullscreenDetector.CaptureForegroundWindow();
+
+        var fullscreenMonitor = FullscreenDetector.GetFullscreenMonitorHandle(snapshot, _currentProcessId);
+        if (fullscreenMonitor != _activeFullscreenMonitorHandle)
+        {
+            _activeFullscreenMonitorHandle = fullscreenMonitor;
+            FullscreenMonitorChanged?.Invoke(fullscreenMonitor);
+        }
+
         var monitors = _monitorService.Monitors;
         var activeDeviceNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

@@ -1,5 +1,6 @@
 using System.Windows;
 using DesktopIsland.Core;
+using DesktopIsland.Core.Win32;
 using DesktopIsland.Services;
 using DesktopIsland.UI;
 
@@ -27,6 +28,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        NativeMethods.TryEnablePerMonitorV2DpiAwareness();
         base.OnStartup(e);
 
         RegisterExceptionGuards();

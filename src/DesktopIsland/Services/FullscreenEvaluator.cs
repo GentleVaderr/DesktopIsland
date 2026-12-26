@@ -11,7 +11,10 @@ public sealed record ForegroundWindowSnapshot(
     bool IsShellOrDesktop,
     string? MonitorDeviceName = null,
     PixelRect? MonitorBoundsPx = null,
-    bool IsD3DFullscreenFallback = false);
+    bool IsD3DFullscreenFallback = false,
+    nint MonitorHandle = 0,
+    string? ProcessExecutableName = null,
+    string? WindowTitle = null);
 
 public static class FullscreenEvaluator
 {

@@ -1391,6 +1391,48 @@ Run("FullscreenDetector: 8px physical tolerance, MonitorFromWindow scoping, live
     // 4. Shell window ignored even if D3D flag is set
     var shellSnap = d3dFallbackSnap with { ClassName = "Shell_SecondaryTrayWnd" };
     AssertTrue(!FullscreenDetector.IsFullscreenOnMonitor(shellSnap, mon2, selfPid), "Shell classes remain excluded even with D3D fallback");
+
+    // 5. Direct HMONITOR handle comparison (zero coordinate/DPI math)
+    nint hMon1 = new(0x10001);
+    nint hMon2 = new(0x20002);
+    var hMonSnap = videoSnap with { MonitorHandle = hMon1 };
+    AssertEqual(hMon1, FullscreenDetector.GetFullscreenMonitorHandle(hMonSnap, selfPid), "Resolves active fullscreen HMONITOR");
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitorHandle(hMonSnap, hMon1, selfPid), "Matches same HMONITOR handle directly");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitorHandle(hMonSnap, hMon2, selfPid), "Does not match different HMONITOR handle");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitorHandle(hMonSnap, 0, selfPid), "Zero target HMONITOR never matches");
+
+    // 6. CoreWindow: Start/Search excluded, fullscreen UWP app (or elevated unknown process) allowed
+    var startMenuCore = new ForegroundWindowSnapshot(
+        Handle: 601,
+        ProcessId: appPid,
+        ClassName: "Windows.UI.Core.CoreWindow",
+        RectPx: new PixelRect(0, 0, 3840, 2160),
+        IsVisible: true,
+        IsMinimized: false,
+        IsCloaked: false,
+        IsShellOrDesktop: false,
+        MonitorDeviceName: mon1.DeviceName,
+        MonitorBoundsPx: mon1.BoundsPx,
+        MonitorHandle: hMon1,
+        ProcessExecutableName: "SearchHost.exe",
+        WindowTitle: "Search");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitorHandle(startMenuCore, hMon1, selfPid), "Start/Search CoreWindow excluded");
+
+    var uwpFullscreenApp = startMenuCore with
+    {
+        Handle = 602,
+        ProcessExecutableName = "Minecraft.Windows.exe",
+        WindowTitle = "Minecraft"
+    };
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitorHandle(uwpFullscreenApp, hMon1, selfPid), "Fullscreen UWP CoreWindow app allowed");
+
+    var elevatedUnknownCore = startMenuCore with
+    {
+        Handle = 603,
+        ProcessExecutableName = null,
+        WindowTitle = "Netflix"
+    };
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitorHandle(elevatedUnknownCore, hMon1, selfPid), "CoreWindow with OpenProcess denied still triggers fullscreen");
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");

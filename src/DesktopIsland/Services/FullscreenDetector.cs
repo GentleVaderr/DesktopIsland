@@ -4,15 +4,17 @@ using DesktopIsland.Core.Win32;
 namespace DesktopIsland.Services;
 
 /// <summary>
-/// Physical-pixel Win32 fullscreen detector resilient across mixed monitors and DPI scales.
-/// Relies primarily on GetForegroundWindow + GetWindowRect + MonitorFromWindow/GetMonitorInfo,
-/// using SHQueryUserNotificationState (QUNS_RUNNING_D3D_FULL_SCREEN) only as an optional fallback signal.
+/// Physical-pixel Win32 fullscreen detector using direct HMONITOR handle comparison
+/// and DWMWA_EXTENDED_FRAME_BOUNDS (fallback: GetWindowRect) against GetMonitorInfo.rcMonitor.
+/// Works consistently across mixed DPI scales, monitor layouts, borderless games, browsers, and UWP apps.
 /// </summary>
 public static class FullscreenDetector
 {
     public const int DefaultTolerancePx = 8;
 
-    private static readonly HashSet<string> ExcludedWindowClasses = new(StringComparer.OrdinalIgnoreCase)
+    private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
+
+    private static readonly HashSet<string> ExcludedShellWindowClasses = new(StringComparer.OrdinalIgnoreCase)
     {
         "Progman",
         "WorkerW",
@@ -23,40 +25,72 @@ public static class FullscreenDetector
         "XamlExplorerHostIslandWindow"
     };
 
+    private static readonly HashSet<string> ExcludedCoreWindowProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "StartMenuExperienceHost.exe",
+        "SearchHost.exe",
+        "SearchApp.exe",
+        "ShellExperienceHost.exe",
+        "TextInputHost.exe",
+        "LockApp.exe"
+    };
+
+    private static readonly HashSet<string> ExcludedCoreWindowTitles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Start",
+        "Başlat",
+        "Search",
+        "Arama",
+        "Windows Shell Experience Host",
+        "New notification",
+        "Notification Center",
+        "Quick settings"
+    };
+
     public static ForegroundWindowSnapshot? CaptureForegroundWindow()
     {
-        var hwnd = NativeMethods.GetForegroundWindow();
-        if (hwnd == 0)
+        var fgHwnd = NativeMethods.GetForegroundWindow();
+        if (fgHwnd == 0)
         {
             return null;
         }
 
         var shellHwnd = NativeMethods.GetShellWindow();
         var desktopHwnd = NativeMethods.GetDesktopWindow();
-        var isShellOrDesktop = hwnd == shellHwnd || hwnd == desktopHwnd;
+        var isShellOrDesktop = fgHwnd == shellHwnd || fgHwnd == desktopHwnd;
 
-        NativeMethods.GetWindowThreadProcessId(hwnd, out var processId);
-        var isVisible = NativeMethods.IsWindowVisible(hwnd);
-        var isMinimized = NativeMethods.IsIconic(hwnd);
-        var isCloaked = NativeMethods.IsWindowCloaked(hwnd);
-        var className = NativeMethods.GetWindowClassName(hwnd);
+        NativeMethods.GetWindowThreadProcessId(fgHwnd, out var processId);
+        var isVisible = NativeMethods.IsWindowVisible(fgHwnd);
+        var isMinimized = NativeMethods.IsIconic(fgHwnd);
+        var isCloaked = NativeMethods.IsWindowCloaked(fgHwnd);
+        var className = NativeMethods.GetWindowClassName(fgHwnd);
 
-        var hasRect = NativeMethods.GetWindowRect(hwnd, out var rect);
-        var windowRect = hasRect
-            ? new PixelRect(rect.Left, rect.Top, rect.Right, rect.Bottom)
-            : new PixelRect(0, 0, 0, 0);
+        // Prefer DWM extended frame bounds (strips invisible DWM shadows), falling back to GetWindowRect.
+        PixelRect windowRect;
+        if (NativeMethods.TryGetExtendedFrameBounds(fgHwnd, out var dwmRect))
+        {
+            windowRect = new PixelRect(dwmRect.Left, dwmRect.Top, dwmRect.Right, dwmRect.Bottom);
+        }
+        else if (NativeMethods.GetWindowRect(fgHwnd, out var rawRect))
+        {
+            windowRect = new PixelRect(rawRect.Left, rawRect.Top, rawRect.Right, rawRect.Bottom);
+        }
+        else
+        {
+            windowRect = new PixelRect(0, 0, 0, 0);
+        }
 
+        var fgMonitor = NativeMethods.MonitorFromWindow(fgHwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
         string? monitorDeviceName = null;
         PixelRect? monitorBoundsPx = null;
-        var hMonitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
-        if (hMonitor != 0)
+        if (fgMonitor != 0)
         {
             var mi = new NativeMethods.MONITORINFOEX
             {
                 cbSize = Marshal.SizeOf<NativeMethods.MONITORINFOEX>()
             };
 
-            if (NativeMethods.GetMonitorInfoW(hMonitor, ref mi))
+            if (NativeMethods.GetMonitorInfoW(fgMonitor, ref mi))
             {
                 monitorDeviceName = string.IsNullOrWhiteSpace(mi.szDevice) ? null : mi.szDevice;
                 monitorBoundsPx = new PixelRect(
@@ -67,10 +101,20 @@ public static class FullscreenDetector
             }
         }
 
+        // Only inspect process/title for CoreWindow so Start/Search overlays are ignored
+        // without blocking fullscreen UWP apps or failing on elevated processes where OpenProcess is denied.
+        string? processExeName = null;
+        string? windowTitle = null;
+        if (string.Equals(className, CoreWindowClass, StringComparison.OrdinalIgnoreCase))
+        {
+            processExeName = NativeMethods.TryGetProcessExecutableName(processId);
+            windowTitle = NativeMethods.GetWindowTitle(fgHwnd);
+        }
+
         var isD3DFullscreenFallback = NativeMethods.IsD3DFullscreenActive();
 
         return new ForegroundWindowSnapshot(
-            Handle: hwnd,
+            Handle: fgHwnd,
             ProcessId: processId,
             ClassName: className,
             RectPx: windowRect,
@@ -80,7 +124,81 @@ public static class FullscreenDetector
             IsShellOrDesktop: isShellOrDesktop,
             MonitorDeviceName: monitorDeviceName,
             MonitorBoundsPx: monitorBoundsPx,
-            IsD3DFullscreenFallback: isD3DFullscreenFallback);
+            IsD3DFullscreenFallback: isD3DFullscreenFallback,
+            MonitorHandle: fgMonitor,
+            ProcessExecutableName: processExeName,
+            WindowTitle: windowTitle);
+    }
+
+    public static nint GetMonitorHandleForWindow(nint hwnd)
+    {
+        return hwnd == 0 ? 0 : NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MONITOR_DEFAULTTONEAREST);
+    }
+
+    /// <summary>
+    /// Returns the HMONITOR currently covered by a fullscreen foreground window, or IntPtr.Zero if none.
+    /// </summary>
+    public static nint GetFullscreenMonitorHandle(
+        ForegroundWindowSnapshot? foreground,
+        uint currentProcessId,
+        int tolerancePx = DefaultTolerancePx)
+    {
+        if (foreground is null || foreground.MonitorHandle == 0)
+        {
+            return 0;
+        }
+
+        return IsFullscreenOnMonitorHandle(foreground, foreground.MonitorHandle, currentProcessId, tolerancePx)
+            ? foreground.MonitorHandle
+            : 0;
+    }
+
+    /// <summary>
+    /// Direct HMONITOR comparison: compares fgMonitor == islandMonitor with zero WPF/DPI coordinate math.
+    /// </summary>
+    public static bool IsFullscreenOnIslandWindow(
+        ForegroundWindowSnapshot? foreground,
+        nint islandHwnd,
+        uint currentProcessId,
+        int tolerancePx = DefaultTolerancePx)
+    {
+        if (islandHwnd == 0)
+        {
+            return false;
+        }
+
+        var islandMonitor = GetMonitorHandleForWindow(islandHwnd);
+        return IsFullscreenOnMonitorHandle(foreground, islandMonitor, currentProcessId, tolerancePx);
+    }
+
+    public static bool IsFullscreenOnMonitorHandle(
+        ForegroundWindowSnapshot? foreground,
+        nint targetMonitorHandle,
+        uint currentProcessId,
+        int tolerancePx = DefaultTolerancePx)
+    {
+        if (!IsEligibleForegroundCandidate(foreground, currentProcessId))
+        {
+            return false;
+        }
+
+        var fg = foreground!;
+        var sameMonitor = fg.MonitorHandle != 0
+            && targetMonitorHandle != 0
+            && fg.MonitorHandle == targetMonitorHandle;
+
+        if (!sameMonitor)
+        {
+            return false;
+        }
+
+        if (fg.MonitorBoundsPx is { Width: > 0, Height: > 0 } monBounds
+            && CoversMonitor(fg.RectPx, monBounds, tolerancePx))
+        {
+            return true;
+        }
+
+        return fg.IsD3DFullscreenFallback;
     }
 
     public static bool IsFullscreenOnMonitor(
@@ -89,49 +207,66 @@ public static class FullscreenDetector
         uint currentProcessId,
         int tolerancePx = DefaultTolerancePx)
     {
-        if (foreground is null || foreground.Handle == 0)
+        if (!IsEligibleForegroundCandidate(foreground, currentProcessId))
         {
             return false;
         }
 
-        if (foreground.ProcessId == currentProcessId
-            || !foreground.IsVisible
-            || foreground.IsMinimized
-            || foreground.IsCloaked
-            || foreground.IsShellOrDesktop)
-        {
-            return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(foreground.ClassName)
-            && ExcludedWindowClasses.Contains(foreground.ClassName))
-        {
-            return false;
-        }
-
-        var hasResolvedMonitor = !string.IsNullOrWhiteSpace(foreground.MonitorDeviceName);
+        var fg = foreground!;
+        var hasResolvedMonitor = !string.IsNullOrWhiteSpace(fg.MonitorDeviceName);
         var matchesTargetMonitor = !hasResolvedMonitor
-            || string.Equals(foreground.MonitorDeviceName, monitor.DeviceName, StringComparison.OrdinalIgnoreCase);
+            || string.Equals(fg.MonitorDeviceName, monitor.DeviceName, StringComparison.OrdinalIgnoreCase);
 
         if (!matchesTargetMonitor)
         {
             return false;
         }
 
-        // Prefer live GetMonitorInfo physical bounds for the foreground window's monitor when available
-        // so dynamic resolution/DPI changes still compare against accurate physical pixels.
-        var targetBounds = hasResolvedMonitor && foreground.MonitorBoundsPx is { Width: > 0, Height: > 0 } liveBounds
+        var targetBounds = hasResolvedMonitor && fg.MonitorBoundsPx is { Width: > 0, Height: > 0 } liveBounds
             ? liveBounds
             : monitor.BoundsPx;
 
-        var rect = foreground.RectPx;
-        if (rect.Width > 0 && rect.Height > 0 && CoversMonitor(rect, targetBounds, tolerancePx))
+        if (CoversMonitor(fg.RectPx, targetBounds, tolerancePx))
         {
             return true;
         }
 
-        // Additional fallback signal for exclusive D3D fullscreen apps whose reported rect may lag or differ.
-        return foreground.IsD3DFullscreenFallback && hasResolvedMonitor && matchesTargetMonitor;
+        return fg.IsD3DFullscreenFallback && hasResolvedMonitor && matchesTargetMonitor;
+    }
+
+    public static bool IsExcludedShellWindow(ForegroundWindowSnapshot foreground)
+    {
+        if (foreground.IsShellOrDesktop)
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(foreground.ClassName))
+        {
+            return false;
+        }
+
+        if (ExcludedShellWindowClasses.Contains(foreground.ClassName))
+        {
+            return true;
+        }
+
+        if (string.Equals(foreground.ClassName, CoreWindowClass, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(foreground.ProcessExecutableName)
+                && ExcludedCoreWindowProcesses.Contains(foreground.ProcessExecutableName))
+            {
+                return true;
+            }
+
+            if (!string.IsNullOrWhiteSpace(foreground.WindowTitle)
+                && ExcludedCoreWindowTitles.Contains(foreground.WindowTitle.Trim()))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool CoversMonitor(PixelRect windowRect, PixelRect monitorBounds, int tolerancePx = DefaultTolerancePx)
@@ -146,5 +281,23 @@ public static class FullscreenDetector
             && windowRect.Top <= monitorBounds.Top + tol
             && windowRect.Right >= monitorBounds.Right - tol
             && windowRect.Bottom >= monitorBounds.Bottom - tol;
+    }
+
+    private static bool IsEligibleForegroundCandidate(ForegroundWindowSnapshot? foreground, uint currentProcessId)
+    {
+        if (foreground is null || foreground.Handle == 0)
+        {
+            return false;
+        }
+
+        if (foreground.ProcessId == currentProcessId
+            || !foreground.IsVisible
+            || foreground.IsMinimized
+            || foreground.IsCloaked)
+        {
+            return false;
+        }
+
+        return !IsExcludedShellWindow(foreground);
     }
 }
