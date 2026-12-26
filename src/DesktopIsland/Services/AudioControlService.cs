@@ -29,10 +29,12 @@ public sealed record ExternalHudEvent(
 public sealed class AudioControlService : IDisposable
 {
     private const long LocalEditSuppressionMs = 220;
+    private const int DeviceRebindDebounceMs = 150;
 
     private readonly object _sync = new();
     private readonly Guid _selfContextGuid = Guid.NewGuid();
     private readonly DeviceNotificationClient _deviceClient;
+    private readonly Timer _rebindDebounceTimer;
 
     private MMDeviceEnumerator? _enumerator;
     private MMDevice? _outputDevice;
@@ -59,6 +61,7 @@ public sealed class AudioControlService : IDisposable
     public AudioControlService()
     {
         _deviceClient = new DeviceNotificationClient(this);
+        _rebindDebounceTimer = new Timer(OnRebindDebounceElapsed, null, Timeout.Infinite, Timeout.Infinite);
     }
 
     public void Start()
@@ -183,7 +186,8 @@ public sealed class AudioControlService : IDisposable
             return;
         }
 
-        _outputDevice = TryGetDefaultDevice(_enumerator, DataFlow.Render, Role.Multimedia);
+        _outputDevice = TryGetDefaultDevice(_enumerator, DataFlow.Render, Role.Multimedia)
+            ?? TryGetDefaultDevice(_enumerator, DataFlow.Render, Role.Console);
         if (_outputDevice is not null)
         {
             _outputDevice.AudioEndpointVolume.NotificationGuid = _selfContextGuid;
@@ -191,7 +195,8 @@ public sealed class AudioControlService : IDisposable
         }
 
         _micDevice = TryGetDefaultDevice(_enumerator, DataFlow.Capture, Role.Communications)
-            ?? TryGetDefaultDevice(_enumerator, DataFlow.Capture, Role.Multimedia);
+            ?? TryGetDefaultDevice(_enumerator, DataFlow.Capture, Role.Multimedia)
+            ?? TryGetDefaultDevice(_enumerator, DataFlow.Capture, Role.Console);
         if (_micDevice is not null)
         {
             _micDevice.AudioEndpointVolume.NotificationGuid = _selfContextGuid;
@@ -353,29 +358,41 @@ public sealed class AudioControlService : IDisposable
         }
     }
 
-    private void OnDefaultDeviceChanged()
+    private void ScheduleDeviceRebind()
     {
-        if (_disposed)
+        lock (_sync)
         {
-            return;
-        }
-
-        Task.Run(() =>
-        {
-            AudioControlState updated;
-            lock (_sync)
+            if (_disposed)
             {
-                if (_disposed)
-                {
-                    return;
-                }
-
-                RebindDevicesLocked();
-                updated = _state;
+                return;
             }
 
-            StateChanged?.Invoke(updated);
-        });
+            try
+            {
+                _rebindDebounceTimer.Change(DeviceRebindDebounceMs, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Service already disposed.
+            }
+        }
+    }
+
+    private void OnRebindDebounceElapsed(object? _)
+    {
+        AudioControlState updated;
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            RebindDevicesLocked();
+            updated = _state;
+        }
+
+        StateChanged?.Invoke(updated);
     }
 
     public void Dispose()
@@ -388,6 +405,7 @@ public sealed class AudioControlService : IDisposable
             }
 
             _disposed = true;
+            _rebindDebounceTimer.Dispose();
             DetachDevice(ref _outputDevice, OnOutputVolumeNotification);
             DetachDevice(ref _micDevice, OnMicVolumeNotification);
 
@@ -415,11 +433,21 @@ public sealed class AudioControlService : IDisposable
         public DeviceNotificationClient(AudioControlService owner) => _owner = owner;
 
         public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
-            => _owner.OnDefaultDeviceChanged();
+        {
+            if (flow == DataFlow.Render && (role == Role.Multimedia || role == Role.Console))
+            {
+                _owner.ScheduleDeviceRebind();
+            }
+            else if (flow == DataFlow.Capture
+                && (role == Role.Communications || role == Role.Multimedia || role == Role.Console))
+            {
+                _owner.ScheduleDeviceRebind();
+            }
+        }
 
         public void OnDeviceAdded(string pwstrDeviceId) { }
         public void OnDeviceRemoved(string deviceId) { }
-        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => _owner.OnDefaultDeviceChanged();
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) => _owner.ScheduleDeviceRebind();
         public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
     }
 }

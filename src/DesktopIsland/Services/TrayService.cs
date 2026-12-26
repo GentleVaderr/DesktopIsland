@@ -22,13 +22,13 @@ public sealed class TrayService : IDisposable
 
         var menu = new Forms.ContextMenuStrip();
 
-        _toggleVisibilityItem = new Forms.ToolStripMenuItem("Hide Island");
+        _toggleVisibilityItem = new Forms.ToolStripMenuItem("Adayı Gizle");
         _toggleVisibilityItem.Click += (_, _) => ToggleVisibilityRequested?.Invoke();
 
-        var settingsItem = new Forms.ToolStripMenuItem("Settings...");
+        var settingsItem = new Forms.ToolStripMenuItem("Ayarlar");
         settingsItem.Click += (_, _) => SettingsRequested?.Invoke();
 
-        var exitItem = new Forms.ToolStripMenuItem("Exit");
+        var exitItem = new Forms.ToolStripMenuItem("Çıkış");
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
         menu.Items.Add(_toggleVisibilityItem);
@@ -54,7 +54,7 @@ public sealed class TrayService : IDisposable
             return;
         }
 
-        _toggleVisibilityItem.Text = isVisible ? "Hide Island" : "Show Island";
+        _toggleVisibilityItem.Text = isVisible ? "Adayı Gizle" : "Adayı Göster";
     }
 
     private static (Drawing.Icon Icon, nint Handle) CreateRetroTrayIcon()

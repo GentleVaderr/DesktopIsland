@@ -425,14 +425,14 @@ Run("HardwareHudViewModel: external volume/mic change morphs HUD for 1.8s and re
     vm.TriggerExternalHud(new ExternalHudEvent(HudNotificationKind.Volume, VolumePercent: 64, IsMuted: false));
     AssertTrue(vm.IsTransientHudVisible, "Volume event shows transient HUD");
     AssertTrue(vm.IsVolumeHud, "Kind should be Volume");
-    AssertEqual("64%", vm.TransientHudLabel);
+    AssertEqual("%64", vm.TransientHudLabel);
     AssertEqual(TimeSpan.FromMilliseconds(1800), hudTimer!.LastInterval, "HUD duration must be 1.8s");
 
     // External mic mute updates HUD and restarts timer
     vm.TriggerExternalHud(new ExternalHudEvent(HudNotificationKind.Microphone, VolumePercent: 64, IsMuted: true));
     AssertTrue(vm.IsTransientHudVisible, "HUD must remain visible on rapid mic event");
     AssertTrue(vm.IsMicHud, "Kind should switch to Microphone");
-    AssertEqual("Mic Muted", vm.TransientHudLabel);
+    AssertEqual("Mikrofon: Kapalı", vm.TransientHudLabel);
     AssertTrue(hudTimer.IsRunning, "Timer should be running after rapid update");
 
     // Timer expires -> HUD hides
@@ -557,8 +557,279 @@ Run("HoverStateMachine: fullscreen track-change auto-peek lasts 2.5s, resets on 
     AssertEqual(IslandVisualState.Expanded, sm.State, "Track change must not override manual Expanded");
 });
 
+Run("HoverStateMachine: collapse lock suppresses hover-out and ForceCollapse releases", () =>
+{
+    var timers = new List<ManualTimer>();
+    using var sm = new HoverStateMachine(() =>
+    {
+        var t = new ManualTimer();
+        timers.Add(t);
+        return t;
+    });
+
+    var hoverIn = timers[0];
+    var hoverOut = timers[1];
+
+    sm.OnPointerEnter();
+    hoverIn.Trigger();
+    AssertEqual(IslandVisualState.Expanded, sm.State);
+
+    // Lock open while typing -> leaving pointer must NOT start hover-out collapse
+    sm.SetCollapseLocked(true);
+    sm.OnPointerLeave();
+    AssertTrue(!hoverOut.IsRunning, "Hover-out timer must stay stopped while collapse-locked");
+    AssertEqual(IslandVisualState.Expanded, sm.State, "Island stays expanded while typing");
+
+    // Unlocking while pointer is outside resumes normal grace collapse
+    sm.SetCollapseLocked(false);
+    AssertTrue(hoverOut.IsRunning, "Hover-out grace starts after unlock when pointer outside");
+    sm.OnPointerEnter();
+    AssertTrue(!hoverOut.IsRunning, "Re-entering cancels grace timer");
+
+    // ForceCollapse (Esc / Window.Deactivated) immediately unlocks and collapses
+    sm.SetCollapseLocked(true);
+    sm.ForceCollapse();
+    AssertTrue(!sm.IsCollapseLocked, "ForceCollapse must clear lock");
+    AssertEqual(IslandVisualState.Compact, sm.State, "ForceCollapse returns to Compact");
+});
+
+Run("NotesService: CRUD, filename sanitization, and path traversal guard", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), "DesktopIsland.NotesTest." + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var svc = new NotesService(tempDir);
+        AssertEqual(0, svc.ListNotes().Count, "Starts empty");
+
+        var created = svc.CreateNote("Daily Plan");
+        AssertEqual("Daily Plan.md", created.FileName);
+
+        svc.SaveNote(created.FileName, "# Tasks\n- Ship Phase 3");
+        AssertEqual("# Tasks\n- Ship Phase 3", svc.ReadNote(created.FileName));
+
+        var renamed = svc.RenameNote(created.FileName, "Sprint Notes.txt");
+        AssertEqual("Sprint Notes.txt", renamed.FileName);
+        AssertEqual("# Tasks\n- Ship Phase 3", svc.ReadNote("Sprint Notes.txt"));
+
+        AssertEqual("Untitled.md", NotesService.SanitizeFileName("   "));
+        AssertEqual("_CON.md", NotesService.SanitizeFileName("CON"));
+
+        var threwOnTraversal = false;
+        try
+        {
+            svc.ReadNote("..\\outside.md");
+        }
+        catch (ArgumentException)
+        {
+            threwOnTraversal = true;
+        }
+        AssertTrue(threwOnTraversal, "Path traversal must throw ArgumentException");
+
+        AssertTrue(svc.DeleteNote("Sprint Notes.txt"), "Delete should succeed");
+        AssertEqual(0, svc.ListNotes().Count, "List empty after delete");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("PomodoroService: countdown, pause/resume, completion chime, and long break cycle", () =>
+{
+    var now = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+    var chimes = 0;
+    var completed = new List<PomodoroPhase>();
+
+    using var svc = new PomodoroService(
+        dispatcher: null,
+        initialConfig: new PomodoroConfig(WorkMinutes: 1, ShortBreakMinutes: 1, LongBreakMinutes: 2, SessionsBeforeLongBreak: 2, ChimeEnabled: true),
+        clock: () => now,
+        playChime: () => chimes++);
+    svc.PhaseCompleted += p => completed.Add(p);
+
+    AssertEqual("01:00", svc.CurrentSnapshot.FormattedRemaining);
+    AssertTrue(!svc.CurrentSnapshot.IsRunning, "Starts idle");
+
+    svc.Start();
+    AssertTrue(svc.CurrentSnapshot.IsRunning, "Running after Start");
+
+    now = now.AddSeconds(25);
+    svc.Tick();
+    AssertEqual("00:35", svc.CurrentSnapshot.FormattedRemaining);
+
+    // Pause freezes remaining time
+    svc.Pause();
+    now = now.AddSeconds(100);
+    svc.Tick();
+    AssertEqual("00:35", svc.CurrentSnapshot.FormattedRemaining, "Paused timer must not advance");
+
+    // Resume and finish Work #1 -> ShortBreak
+    svc.Start();
+    now = now.AddSeconds(35);
+    svc.Tick();
+    AssertEqual(1, chimes, "Chime fires once on completion");
+    AssertEqual(1, svc.CurrentSnapshot.CompletedWorkSessions, "Work session counted");
+    AssertEqual(PomodoroPhase.ShortBreak, svc.CurrentSnapshot.Phase, "Transitions to ShortBreak");
+    AssertTrue(!svc.CurrentSnapshot.IsRunning, "Returns to idle after completion");
+
+    // Skip break -> Work #2 -> complete -> LongBreak (2nd session)
+    svc.Skip();
+    AssertEqual(PomodoroPhase.Work, svc.CurrentSnapshot.Phase);
+    svc.Start();
+    now = now.AddMinutes(1);
+    svc.Tick();
+    AssertEqual(2, svc.CurrentSnapshot.CompletedWorkSessions);
+    AssertEqual(PomodoroPhase.LongBreak, svc.CurrentSnapshot.Phase, "2nd session enters LongBreak");
+    AssertEqual("02:00", svc.CurrentSnapshot.FormattedRemaining);
+});
+
+Run("DpapiDataStore: encrypts OAuth tokens at rest and round-trips", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), "DesktopIsland.DpapiTest." + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new DpapiDataStore(tempDir);
+        AssertTrue(!store.HasStoredTokens(), "Initially empty");
+
+        var secretPayload = new TestTokenPayload("ya29.super-secret-access-token", "1//refresh-token-value");
+        store.StoreAsync("user", secretPayload).GetAwaiter().GetResult();
+
+        AssertTrue(store.HasStoredTokens(), "Token file should exist");
+        var files = Directory.GetFiles(tempDir, "*.dpapi");
+        AssertEqual(1, files.Length, "Single encrypted token file expected");
+
+        var rawDiskText = File.ReadAllText(files[0]);
+        AssertTrue(!rawDiskText.Contains("super-secret-access-token", StringComparison.Ordinal), "Access token must NOT appear in plain text on disk");
+        AssertTrue(!rawDiskText.Contains("refresh-token-value", StringComparison.Ordinal), "Refresh token must NOT appear in plain text on disk");
+
+        var restored = store.GetAsync<TestTokenPayload>("user").GetAwaiter().GetResult();
+        AssertEqual(secretPayload.AccessToken, restored.AccessToken, "Decrypted access token matches");
+        AssertEqual(secretPayload.RefreshToken, restored.RefreshToken, "Decrypted refresh token matches");
+
+        store.ClearAsync().GetAwaiter().GetResult();
+        AssertTrue(!store.HasStoredTokens(), "ClearAsync removes all tokens");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("GoogleCalendarService: app-level oauth.config.json loading, placeholder guard, and event date span", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), "DesktopIsland.CalTest." + Guid.NewGuid().ToString("N"));
+    try
+    {
+        Directory.CreateDirectory(tempDir);
+        var missingConfig = Path.Combine(tempDir, "missing.oauth.config.json");
+
+        using (var unconfigured = new GoogleCalendarService(oauthConfigPath: missingConfig, baseDataDirectory: tempDir))
+        {
+            AssertEqual(CalendarConnectionState.NotConfigured, unconfigured.State, "Missing oauth.config.json stays NotConfigured");
+            AssertTrue(!unconfigured.IsConfigured, "Not configured when file missing");
+            AssertTrue(!unconfigured.TryRestoreSessionAsync().GetAwaiter().GetResult(), "Restore returns false when unconfigured");
+        }
+
+        // Placeholder template values rejected cleanly
+        var placeholderPath = Path.Combine(tempDir, "placeholder.json");
+        File.WriteAllText(placeholderPath, "{\"GoogleOAuth\":{\"ClientId\":\"YOUR_GOOGLE_DESKTOP_CLIENT_ID.apps.googleusercontent.com\",\"ClientSecret\":\"YOUR_SECRET\"}}");
+        AssertTrue(GoogleOAuthConfig.TryLoadFromFile(placeholderPath) is null, "Placeholder ClientId must be rejected");
+
+        // Valid app-level oauth.config.json transitions to Disconnected (ready for one-click sign-in)
+        var validPath = Path.Combine(tempDir, "oauth.config.json");
+        File.WriteAllText(validPath, "{\"GoogleOAuth\":{\"ClientId\":\"12345.apps.googleusercontent.com\",\"ClientSecret\":\"app-secret\"}}");
+        var loaded = GoogleOAuthConfig.TryLoadFromFile(validPath);
+        AssertTrue(loaded is not null && loaded.IsValid, "Valid oauth.config.json loads cleanly");
+        AssertEqual("12345.apps.googleusercontent.com", loaded!.ClientId);
+        AssertEqual("app-secret", loaded.ClientSecret);
+
+        using (var ready = new GoogleCalendarService(oauthConfigPath: validPath, baseDataDirectory: tempDir))
+        {
+            AssertTrue(ready.IsConfigured, "Service marked configured");
+            AssertEqual(CalendarConnectionState.Disconnected, ready.State, "Ready to connect");
+            AssertTrue(!ready.TryRestoreSessionAsync().GetAwaiter().GetResult(), "No silent restore without stored DPAPI token");
+        }
+
+        // All-day event date span respects exclusive Google end date
+        var allDay = new CalendarEventInfo(
+            "1",
+            "Holiday",
+            new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 27, 0, 0, 0, TimeSpan.Zero),
+            IsAllDay: true);
+        AssertTrue(allDay.OccursOnDate(new DateOnly(2026, 12, 26)), "Occurs on start day");
+        AssertTrue(!allDay.OccursOnDate(new DateOnly(2026, 12, 27)), "Exclusive end day excluded");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("AudioSpectrumProcessor: AGC normalizes quiet audio to full range while noise floor drops to zero", () =>
+{
+    var nowMs = 0L;
+    var processor = new AudioSpectrumProcessor(
+        silenceTimeout: TimeSpan.FromSeconds(2),
+        clock: () => TimeSpan.FromMilliseconds(nowMs));
+
+    const int sampleRate = 48000;
+    var quietSine = new float[AudioSpectrumProcessor.FftLength];
+    for (var i = 0; i < quietSine.Length; i++)
+    {
+        quietSine[i] = 0.008f * MathF.Sin(2f * MathF.PI * 440f * i / sampleRate);
+    }
+
+    // Feed a few frames of quiet audio (0.008 amplitude, well above 0.0005 noise floor)
+    for (var frame = 0; frame < 4; frame++)
+    {
+        processor.ProcessMonoSamples(quietSine, sampleRate);
+    }
+
+    var quietBands = new double[AudioSpectrumProcessor.BandCount];
+    processor.CopyBands(quietBands, idleDecay: 1.0);
+    AssertTrue(quietBands.Max() > 0.75, $"AGC should lift quiet signal to full range (max={quietBands.Max():F3})");
+    AssertTrue(!processor.IsSilenceTimeoutElapsed(), "Quiet audio above noise floor keeps visualizer active");
+
+    // Feed sub-noise-floor signal (< 0.0005) -> decays cleanly to 0 and trips 2s silence gate
+    var floorNoise = new float[AudioSpectrumProcessor.FftLength];
+    for (var i = 0; i < floorNoise.Length; i++)
+    {
+        floorNoise[i] = 0.0002f * MathF.Sin(2f * MathF.PI * 440f * i / sampleRate);
+    }
+
+    nowMs = 2100;
+    for (var frame = 0; frame < 20; frame++)
+    {
+        processor.ProcessMonoSamples(floorNoise, sampleRate);
+    }
+
+    var silentBands = new double[AudioSpectrumProcessor.BandCount];
+    processor.CopyBands(silentBands, idleDecay: 1.0);
+    AssertEqual(0.0, silentBands.Max(), "Sub-noise-floor signal must drop cleanly to 0");
+    AssertTrue(processor.IsSilenceTimeoutElapsed(), "Sub-noise-floor signal must trigger silence auto-suspend");
+});
+
+Run("IslandWindow: compact media width expands cleanly for Pomodoro badge coexistence", () =>
+{
+    var baseWidth = IslandWindow.ComputeCompactMediaWidth(120, includePomodoroBadge: false);
+    var withBadge = IslandWindow.ComputeCompactMediaWidth(120, includePomodoroBadge: true);
+    AssertEqual(baseWidth + IslandWindow.CompactMediaPomodoroBadgeWidth, withBadge, "Badge adds exact extra width");
+});
+
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");
 return failures.Count == 0 ? 0 : 1;
+
+sealed record TestTokenPayload(string AccessToken, string RefreshToken);
 
 sealed class ManualTimer : IDebounceTimer
 {

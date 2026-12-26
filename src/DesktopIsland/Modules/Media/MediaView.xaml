@@ -14,19 +14,24 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource IslandTextBrush}" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="15">
+                        <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="False">
+                            <Ellipse x:Name="CircleBg"
+                                     Fill="{TemplateBinding Background}"
+                                     Stroke="{TemplateBinding BorderBrush}"
+                                     StrokeThickness="1"
+                                     SnapsToDevicePixels="False" />
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SettingsControlHoverBrush}" />
+                                <Setter TargetName="CircleBg" Property="Fill" Value="{DynamicResource SettingsControlHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.82" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Root" Property="Opacity" Value="0.4" />
@@ -37,25 +42,31 @@
             </Setter>
         </Style>
 
-        <Style x:Key="PlayPauseButtonStyle" TargetType="Button" BasedOn="{StaticResource TransportButtonStyle}">
+        <Style x:Key="PlayPauseButtonStyle" TargetType="Button">
+            <Setter Property="Focusable" Value="False" />
             <Setter Property="Width" Value="34" />
             <Setter Property="Height" Value="34" />
             <Setter Property="Background" Value="{DynamicResource IslandAccentBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource IslandAccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource IslandBackgroundBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="#FF11131A" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Root"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="17">
+                        <Grid x:Name="Root" Background="Transparent" SnapsToDevicePixels="False">
+                            <Ellipse x:Name="CircleBg"
+                                     Fill="{TemplateBinding Background}"
+                                     StrokeThickness="0"
+                                     SnapsToDevicePixels="False" />
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Opacity" Value="0.88" />
+                                <Setter TargetName="CircleBg" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CircleBg" Property="Opacity" Value="0.76" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Root" Property="Opacity" Value="0.4" />
@@ -70,7 +81,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
@@ -132,7 +143,7 @@
                 <Button Style="{StaticResource TransportButtonStyle}"
                         Command="{Binding PreviousCommand}"
                         IsEnabled="{Binding HasSession}"
-                        ToolTip="Previous">
+                        ToolTip="Önceki">
                     <Path Data="M0,0 L2,0 L2,10 L0,10 Z M9,0 L3,5 L9,10 Z"
                           Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                           Width="10"
@@ -144,10 +155,17 @@
                         Margin="6,0"
                         Command="{Binding TogglePlayPauseCommand}"
                         IsEnabled="{Binding HasSession}"
-                        ToolTip="Play / Pause">
-                    <Grid Width="11" Height="11">
-                        <!-- Play Icon -->
-                        <Path Data="M1.5,0.5 L10,5.5 L1.5,10.5 Z"
+                        ToolTip="Oynat / Duraklat">
+                    <Grid Width="12" Height="12" SnapsToDevicePixels="False">
+                        <!-- Play Icon (+1px optical X offset) -->
+                        <Path Data="M1.5,0.5 L10.5,6 L1.5,11.5 Z"
+                              Margin="1,0,0,0"
+                              Stretch="Uniform"
+                              Width="10"
+                              Height="11"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              SnapsToDevicePixels="False"
                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
                             <Path.Style>
                                 <Style TargetType="Path">
@@ -161,7 +179,13 @@
                             </Path.Style>
                         </Path>
                         <!-- Pause Icon -->
-                        <Path Data="M1.5,0.5 L4.2,0.5 L4.2,10.5 L1.5,10.5 Z M6.8,0.5 L9.5,0.5 L9.5,10.5 L6.8,10.5 Z"
+                        <Path Data="M1.5,0.5 L4.2,0.5 L4.2,11.5 L1.5,11.5 Z M7.8,0.5 L10.5,0.5 L10.5,11.5 L7.8,11.5 Z"
+                              Stretch="Uniform"
+                              Width="10"
+                              Height="11"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              SnapsToDevicePixels="False"
                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}">
                             <Path.Style>
                                 <Style TargetType="Path">
@@ -180,7 +204,7 @@
                 <Button Style="{StaticResource TransportButtonStyle}"
                         Command="{Binding NextCommand}"
                         IsEnabled="{Binding HasSession}"
-                        ToolTip="Next">
+                        ToolTip="Sonraki">
                     <Path Data="M0,0 L6,5 L0,10 Z M7,0 L9,0 L9,10 L7,10 Z"
                           Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                           Width="10"
@@ -190,36 +214,42 @@
             </StackPanel>
         </Grid>
 
-        <!-- 12-Band Real-Time FFT Visualizer -->
+        <!-- 12-Band Real-Time FFT Visualizer (fills remaining vertical space) -->
         <Border Grid.Row="1"
-                Margin="0,10,0,8"
-                Padding="8,5"
-                Height="38"
+                Margin="0,10,0,10"
+                Padding="10,8"
+                MinHeight="44"
+                VerticalAlignment="Stretch"
                 CornerRadius="10"
                 Background="{DynamicResource IslandSurfaceBrush}"
                 BorderBrush="{DynamicResource IslandBorderBrush}"
                 BorderThickness="1">
-            <ItemsControl ItemsSource="{Binding ExpandedBands}"
-                          Focusable="False"
-                          HorizontalAlignment="Stretch"
-                          VerticalAlignment="Bottom">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Width="14"
-                                Height="{Binding BarHeight}"
-                                CornerRadius="2.5"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Bottom"
-                                Background="{DynamicResource IslandAccentBrush}"
-                                Opacity="0.9" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <Grid x:Name="VisualizerHost"
+                  ClipToBounds="True"
+                  VerticalAlignment="Stretch"
+                  SizeChanged="OnVisualizerHostSizeChanged">
+                <ItemsControl ItemsSource="{Binding ExpandedBands}"
+                              Focusable="False"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Bottom">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="16"
+                                    Height="{Binding BarHeight}"
+                                    CornerRadius="3"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Background="{DynamicResource IslandAccentBrush}"
+                                    Opacity="0.92" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
         </Border>
 
         <!-- Hardware Audio & Mic HUD Controls -->

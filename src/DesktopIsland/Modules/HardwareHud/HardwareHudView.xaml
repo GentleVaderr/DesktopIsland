@@ -110,7 +110,7 @@
                     Padding="0"
                     Command="{Binding ToggleOutputMuteCommand}"
                     IsEnabled="{Binding HasOutputDevice}"
-                    ToolTip="Toggle Output Mute">
+                    ToolTip="{Binding OutputToolTip}">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource HudIconButtonStyle}">
                         <Style.Triggers>

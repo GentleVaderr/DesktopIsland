@@ -91,7 +91,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string VolumeText => IsOutputMuted ? "MUTE" : $"{VolumePercent}%";
+    public string VolumeText => IsOutputMuted ? "SESSİZ" : $"%{VolumePercent}";
 
     public bool IsOutputMuted
     {
@@ -101,6 +101,7 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isOutputMuted, value))
             {
                 OnPropertyChanged(nameof(VolumeText));
+                OnPropertyChanged(nameof(OutputToolTip));
             }
         }
     }
@@ -108,8 +109,18 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
     public bool HasOutputDevice
     {
         get => _hasOutputDevice;
-        private set => SetProperty(ref _hasOutputDevice, value);
+        private set
+        {
+            if (SetProperty(ref _hasOutputDevice, value))
+            {
+                OnPropertyChanged(nameof(OutputToolTip));
+            }
+        }
     }
+
+    public string OutputToolTip => !HasOutputDevice
+        ? "Ses: Kullanılamıyor"
+        : (IsOutputMuted ? "Ses: Kapalı" : "Ses: Açık");
 
     public bool IsMicMuted
     {
@@ -137,8 +148,8 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
         }
     }
 
-    public string MicStatusText => !HasMicDevice ? "No Mic" : (IsMicMuted ? "Mic Off" : "Mic On");
-    public string MicToolTip => !HasMicDevice ? "Microphone: Unavailable" : (IsMicMuted ? "Microphone: Muted" : "Microphone: On");
+    public string MicStatusText => !HasMicDevice ? "Mikrofon Yok" : (IsMicMuted ? "Mikrofon Kapalı" : "Mikrofon Açık");
+    public string MicToolTip => !HasMicDevice ? "Mikrofon: Kullanılamıyor" : (IsMicMuted ? "Mikrofon: Kapalı" : "Mikrofon: Açık");
 
     public bool IsTransientHudVisible
     {
@@ -194,8 +205,8 @@ public sealed class HardwareHudViewModel : ObservableObject, IDisposable
     }
 
     public string TransientHudLabel => TransientHudKind == HudNotificationKind.Volume
-        ? (TransientHudMuted ? "Muted" : $"{TransientHudVolume}%")
-        : (TransientHudMuted ? "Mic Muted" : "Mic Active");
+        ? (TransientHudMuted ? "Ses: Kapalı" : $"%{TransientHudVolume}")
+        : (TransientHudMuted ? "Mikrofon: Kapalı" : "Mikrofon: Açık");
 
     public event Action<bool>? TransientHudVisibilityChanged;
 

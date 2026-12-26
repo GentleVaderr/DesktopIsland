@@ -13,13 +13,16 @@ namespace DesktopIsland.UI;
 
 public partial class IslandWindow : Window
 {
-    public const double HostWidthDip = 460;
-    public const double HostHeightDip = 290;
+    public const double HostWidthDip = 500;
+    public const double HostHeightDip = 324;
 
     private const double CompactIdleWidth = 180;
     private const double CompactIdleHeight = 32;
+    private const double CompactPomodoroWidth = 112;
+    private const double CompactPomodoroHeight = 32;
     public const double CompactMediaMinWidth = 170;
     public const double CompactMediaMaxWidth = 280;
+    public const double CompactMediaPomodoroBadgeWidth = 54;
     private const double CompactMediaAlbumArtWidth = 22;
     private const double CompactMediaVisualizerWidth = 24;
     // Border (2) + outer grid margin (6+10) + title margin (8+8) + 2px glyph rounding buffer.
@@ -30,8 +33,8 @@ public partial class IslandWindow : Window
     private const double CompactMediaHeight = 34;
     private const double CompactHudWidth = 236;
     private const double CompactHudHeight = 36;
-    private const double ExpandedWidth = 420;
-    private const double ExpandedHeight = 244;
+    private const double ExpandedWidth = 464;
+    private const double ExpandedHeight = 286;
     private const double TuckedWidth = 120;
     private const double TuckedHeight = 5;
     private const double TuckHotzoneHeightDip = 8;
@@ -68,13 +71,15 @@ public partial class IslandWindow : Window
         _monitor = monitor;
         _shellViewModel = shellViewModel;
         DataContext = _shellViewModel;
-        UpdateMonitorBadge(monitor);
 
         _hoverStateMachine = new HoverStateMachine(() => new DispatcherDebounceTimer(Dispatcher));
         _hoverStateMachine.StateChanged += OnVisualStateChanged;
         _shellViewModel.CompactModeChanged += OnCompactModeChanged;
         _shellViewModel.CompactMediaTitleChanged += OnCompactMediaTitleChanged;
         _shellViewModel.MediaTrackChanged += OnMediaTrackChanged;
+        _shellViewModel.PomodoroCompactBadgeChanged += OnPomodoroCompactBadgeChanged;
+        _shellViewModel.PomodoroCompleted += OnPomodoroCompleted;
+        _shellViewModel.ActiveTabChanged += OnActiveTabChanged;
 
         _tuckPollTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
         {
@@ -82,6 +87,8 @@ public partial class IslandWindow : Window
         };
         _tuckPollTimer.Tick += OnTuckPollTick;
 
+        _focusController.TextInputActiveChanged += OnTextInputActiveChanged;
+        _focusController.CollapseRequested += OnFocusCollapseRequested;
         _focusController.Attach(this);
 
         // Initial approximate DIP position prior to handle creation.
@@ -101,7 +108,6 @@ public partial class IslandWindow : Window
     public void AnchorTo(MonitorInfo monitor)
     {
         _monitor = monitor;
-        UpdateMonitorBadge(monitor);
 
         if (_hwnd != 0)
         {
@@ -223,10 +229,60 @@ public partial class IslandWindow : Window
         _hoverStateMachine.TriggerFullscreenTrackPeek();
     }
 
-    public static double ComputeCompactMediaWidth(double measuredTextWidth)
+    private void OnPomodoroCompactBadgeChanged(bool _)
     {
-        var naturalWidth = CompactMediaChromeWidth + Math.Max(0.0, measuredTextWidth);
-        return Math.Clamp(naturalWidth, CompactMediaMinWidth, CompactMediaMaxWidth);
+        if (_hoverStateMachine.State == IslandVisualState.Compact
+            && _shellViewModel.CompactMode == CompactPresentationMode.Media)
+        {
+            var (targetW, targetH) = GetCompactTargetSize(CompactPresentationMode.Media);
+            AnimatePill(
+                targetWidth: targetW,
+                targetHeight: targetH,
+                targetMargin: NormalMargin,
+                targetCornerRadius: CompactRadius,
+                targetOpacity: 1.0,
+                borderThickness: new Thickness(1),
+                durationMs: 200,
+                useSpring: false);
+        }
+    }
+
+    private void OnPomodoroCompleted(PomodoroPhase _)
+    {
+        var pulse = new DoubleAnimationUsingKeyFrames
+        {
+            Duration = new Duration(TimeSpan.FromMilliseconds(960))
+        };
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(0.0)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(0.9, KeyTime.FromPercent(0.22)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(0.15, KeyTime.FromPercent(0.48)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(0.85, KeyTime.FromPercent(0.72)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(0.0, KeyTime.FromPercent(1.0)));
+        CompletionPulseBorder.BeginAnimation(OpacityProperty, pulse);
+    }
+
+    private void OnTextInputActiveChanged(bool isActive)
+    {
+        _hoverStateMachine.SetCollapseLocked(isActive);
+    }
+
+    private void OnFocusCollapseRequested()
+    {
+        _shellViewModel.FlushPendingState();
+        _hoverStateMachine.ForceCollapse();
+    }
+
+    private void OnActiveTabChanged(DesktopIsland.Modules.IslandModuleId _)
+    {
+        _focusController.EndTextInput(requestCollapse: false);
+        _shellViewModel.FlushPendingState();
+    }
+
+    public static double ComputeCompactMediaWidth(double measuredTextWidth, bool includePomodoroBadge = false)
+    {
+        var badgeExtra = includePomodoroBadge ? CompactMediaPomodoroBadgeWidth : 0.0;
+        var naturalWidth = CompactMediaChromeWidth + badgeExtra + Math.Max(0.0, measuredTextWidth);
+        return Math.Clamp(naturalWidth, CompactMediaMinWidth + badgeExtra, CompactMediaMaxWidth + badgeExtra);
     }
 
     public static bool ShouldEnableCompactMarquee(double measuredTextWidth)
@@ -275,7 +331,12 @@ public partial class IslandWindow : Window
 
     private (double Width, double Height) GetCompactTargetSize(CompactPresentationMode mode) => mode switch
     {
-        CompactPresentationMode.Media => (ComputeCompactMediaWidth(MeasureCompactTitleWidth(_shellViewModel.Media.Title)), CompactMediaHeight),
+        CompactPresentationMode.Media => (
+            ComputeCompactMediaWidth(
+                MeasureCompactTitleWidth(_shellViewModel.Media.Title),
+                _shellViewModel.Pomodoro.IsRunning),
+            CompactMediaHeight),
+        CompactPresentationMode.Pomodoro => (CompactPomodoroWidth, CompactPomodoroHeight),
         CompactPresentationMode.TransientHud => (CompactHudWidth, CompactHudHeight),
         _ => (CompactIdleWidth, CompactIdleHeight)
     };
@@ -284,6 +345,12 @@ public partial class IslandWindow : Window
     {
         var previous = _previousState;
         _previousState = state;
+
+        if (previous == IslandVisualState.Expanded && state != IslandVisualState.Expanded)
+        {
+            _focusController.EndTextInput(requestCollapse: false);
+            _shellViewModel.FlushPendingState();
+        }
 
         var generation = ++_animationGeneration;
         var isPassivePeek = state == IslandVisualState.PassivePeek;
@@ -411,6 +478,7 @@ public partial class IslandWindow : Window
         var smoothEase = new CubicEase { EasingMode = EasingMode.EaseOut };
 
         PillRoot.CornerRadius = targetCornerRadius;
+        CompletionPulseBorder.CornerRadius = targetCornerRadius;
         PillRoot.BorderThickness = borderThickness;
 
         PillRoot.BeginAnimation(WidthProperty, new DoubleAnimation(targetWidth, duration) { EasingFunction = sizeEase });
@@ -459,13 +527,6 @@ public partial class IslandWindow : Window
         NativeMethods.SetTopMostNoActivate(_hwnd);
     }
 
-    private void UpdateMonitorBadge(MonitorInfo monitor)
-    {
-        MonitorBadgeText.Text = monitor.IsPrimary
-            ? $"PRIMARY · {monitor.BoundsPx.Width}×{monitor.BoundsPx.Height}"
-            : $"{monitor.BoundsPx.Width}×{monitor.BoundsPx.Height}";
-    }
-
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         if (_hwnd != 0)
@@ -480,6 +541,11 @@ public partial class IslandWindow : Window
         _shellViewModel.CompactModeChanged -= OnCompactModeChanged;
         _shellViewModel.CompactMediaTitleChanged -= OnCompactMediaTitleChanged;
         _shellViewModel.MediaTrackChanged -= OnMediaTrackChanged;
+        _shellViewModel.PomodoroCompactBadgeChanged -= OnPomodoroCompactBadgeChanged;
+        _shellViewModel.PomodoroCompleted -= OnPomodoroCompleted;
+        _shellViewModel.ActiveTabChanged -= OnActiveTabChanged;
+        _focusController.TextInputActiveChanged -= OnTextInputActiveChanged;
+        _focusController.CollapseRequested -= OnFocusCollapseRequested;
         _hoverStateMachine.StateChanged -= OnVisualStateChanged;
         _hoverStateMachine.Dispose();
         _focusController.Dispose();

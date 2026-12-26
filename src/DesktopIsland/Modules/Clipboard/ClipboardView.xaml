@@ -71,7 +71,7 @@
         <!-- Header -->
         <DockPanel Grid.Row="0" Margin="0,0,0,6" LastChildFill="False">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="Clipboard"
+                <TextBlock Text="Pano"
                            Foreground="{DynamicResource IslandTextBrush}"
                            FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="12"
@@ -101,7 +101,7 @@
                     Style="{StaticResource ClipSmallButtonStyle}"
                     Padding="8,3"
                     Command="{Binding ClearUnpinnedCommand}">
-                <TextBlock Text="Clear Unpinned"
+                <TextBlock Text="Sabitlenmemişleri Temizle"
                            FontFamily="Segoe UI Variable Text, Segoe UI"
                            FontSize="10.5"
                            FontWeight="SemiBold" />
@@ -125,7 +125,7 @@
                     </Style.Triggers>
                 </Style>
             </Border.Style>
-            <TextBlock Text="Copy text or images anywhere — click an item to re-copy"
+            <TextBlock Text="Henüz kopyalanan öğe yok"
                        Foreground="{DynamicResource IslandMutedTextBrush}"
                        FontFamily="Segoe UI Variable Text, Segoe UI"
                        FontSize="11.5"
@@ -171,7 +171,7 @@
                                         Style="{StaticResource ClipRowButtonStyle}"
                                         Command="{Binding DataContext.CopyItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                         CommandParameter="{Binding Id}"
-                                        ToolTip="Click to copy back to clipboard">
+                                        ToolTip="Panoya tekrar kopyalamak için tıklayın">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -223,7 +223,7 @@
                                             Padding="0"
                                             Command="{Binding DataContext.TogglePinCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding Id}"
-                                            ToolTip="Pin / Unpin">
+                                            ToolTip="Sabitle">
                                         <Button.Style>
                                             <Style TargetType="Button" BasedOn="{StaticResource ClipSmallButtonStyle}">
                                                 <Style.Triggers>
@@ -248,7 +248,7 @@
                                             Style="{StaticResource ClipSmallButtonStyle}"
                                             Command="{Binding DataContext.DeleteItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding Id}"
-                                            ToolTip="Delete">
+                                            ToolTip="Sil">
                                         <Path Data="M2,2 L9,9 M9,2 L2,9"
                                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                                               StrokeThickness="1.5"
