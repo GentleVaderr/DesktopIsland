@@ -21,8 +21,8 @@ public sealed class VisualizerBarItem : ObservableObject
 
 public sealed class MediaViewModel : ObservableObject, IDisposable
 {
-    private const double ExpandedMinBarHeight = 3.0;
-    private const double ExpandedMaxBarHeight = 28.0;
+    private const double ExpandedMinBarHeight = 4.0;
+    private const double DefaultExpandedMaxBarHeight = 64.0;
     private const double CompactMinBarHeight = 3.0;
     private const double CompactMaxBarHeight = 14.0;
     private const int CompactBarCount = 5;
@@ -30,11 +30,13 @@ public sealed class MediaViewModel : ObservableObject, IDisposable
     private readonly MediaService _mediaService;
     private readonly AudioVisualizerService _visualizerService;
     private readonly Dispatcher _dispatcher;
+    private readonly double[] _lastBandLevels = new double[AudioSpectrumProcessor.BandCount];
 
+    private double _expandedMaxBarHeight = DefaultExpandedMaxBarHeight;
     private bool _hasSession;
     private bool _isPlaying;
-    private string _title = "No Media Playing";
-    private string _artist = "Start playback in any app";
+    private string _title = "Medya yok";
+    private string _artist = "Herhangi bir uygulamada oynatmayı başlatın";
     private BitmapSource? _albumArt;
     private bool _disposed;
 
@@ -182,11 +184,11 @@ public sealed class MediaViewModel : ObservableObject, IDisposable
         HasSession = snapshot.HasSession;
         IsPlaying = snapshot.IsPlaying;
         Title = snapshot.HasSession
-            ? (string.IsNullOrWhiteSpace(snapshot.Title) ? "Unknown Track" : snapshot.Title)
-            : "No Media Playing";
+            ? (string.IsNullOrWhiteSpace(snapshot.Title) ? "Bilinmeyen Parça" : snapshot.Title)
+            : "Medya yok";
         Artist = snapshot.HasSession
-            ? (string.IsNullOrWhiteSpace(snapshot.Artist) ? "System Media" : snapshot.Artist)
-            : "Start playback in any app";
+            ? (string.IsNullOrWhiteSpace(snapshot.Artist) ? "Sistem Medyası" : snapshot.Artist)
+            : "Herhangi bir uygulamada oynatmayı başlatın";
         AlbumArt = snapshot.AlbumArt;
         OnPropertyChanged(nameof(ShowCompactMedia));
     }
@@ -207,6 +209,23 @@ public sealed class MediaViewModel : ObservableObject, IDisposable
         UpdateBandsUi(bands);
     }
 
+    public void SetExpandedVisualizerMaxHeight(double availableHeight)
+    {
+        if (double.IsNaN(availableHeight) || double.IsInfinity(availableHeight) || availableHeight <= 0)
+        {
+            return;
+        }
+
+        var clamped = Math.Max(ExpandedMinBarHeight + 4.0, Math.Floor(availableHeight));
+        if (Math.Abs(clamped - _expandedMaxBarHeight) < 0.5)
+        {
+            return;
+        }
+
+        _expandedMaxBarHeight = clamped;
+        ApplyExpandedBandHeights();
+    }
+
     private void UpdateBandsUi(IReadOnlyList<double> bands)
     {
         if (_disposed || bands.Count == 0)
@@ -217,9 +236,10 @@ public sealed class MediaViewModel : ObservableObject, IDisposable
         var count = Math.Min(ExpandedBands.Count, bands.Count);
         for (var i = 0; i < count; i++)
         {
-            var level = Math.Clamp(bands[i], 0.0, 1.0);
-            ExpandedBands[i].BarHeight = ExpandedMinBarHeight + (level * (ExpandedMaxBarHeight - ExpandedMinBarHeight));
+            _lastBandLevels[i] = Math.Clamp(bands[i], 0.0, 1.0);
         }
+
+        ApplyExpandedBandHeights();
 
         // Downsample 12 bands -> 5 compact mini bars.
         for (var c = 0; c < CompactBands.Count; c++)
@@ -229,11 +249,20 @@ public sealed class MediaViewModel : ObservableObject, IDisposable
             double sum = 0;
             for (var b = start; b < end && b < count; b++)
             {
-                sum += bands[b];
+                sum += _lastBandLevels[b];
             }
 
             var avg = Math.Clamp(sum / Math.Max(1, end - start), 0.0, 1.0);
             CompactBands[c].BarHeight = CompactMinBarHeight + (avg * (CompactMaxBarHeight - CompactMinBarHeight));
+        }
+    }
+
+    private void ApplyExpandedBandHeights()
+    {
+        var range = Math.Max(1.0, _expandedMaxBarHeight - ExpandedMinBarHeight);
+        for (var i = 0; i < ExpandedBands.Count; i++)
+        {
+            ExpandedBands[i].BarHeight = ExpandedMinBarHeight + (_lastBandLevels[i] * range);
         }
     }
 

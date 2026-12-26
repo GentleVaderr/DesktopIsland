@@ -17,6 +17,9 @@ public partial class App : Application
     private AudioVisualizerService? _audioVisualizerService;
     private AudioControlService? _audioControlService;
     private ClipboardService? _clipboardService;
+    private NotesService? _notesService;
+    private PomodoroService? _pomodoroService;
+    private GoogleCalendarService? _googleCalendarService;
     private IslandShellViewModel? _shellViewModel;
     private WindowManager? _windowManager;
     private TrayService? _trayService;
@@ -41,11 +44,26 @@ public partial class App : Application
         _audioVisualizerService = new AudioVisualizerService(_mediaService, Dispatcher);
         _audioControlService = new AudioControlService();
         _clipboardService = new ClipboardService(Dispatcher);
+        _notesService = new NotesService();
+        _pomodoroService = new PomodoroService(
+            Dispatcher,
+            new PomodoroConfig(
+                WorkMinutes: _settings.PomodoroWorkMinutes,
+                ShortBreakMinutes: _settings.PomodoroShortBreakMinutes,
+                LongBreakMinutes: _settings.PomodoroLongBreakMinutes,
+                ChimeEnabled: _settings.PomodoroChimeEnabled));
+        _pomodoroService.ConfigChanged += OnPomodoroConfigChanged;
+
+        _googleCalendarService = new GoogleCalendarService();
+
         _shellViewModel = new IslandShellViewModel(
             _mediaService,
             _audioVisualizerService,
             _audioControlService,
             _clipboardService,
+            _notesService,
+            _pomodoroService,
+            _googleCalendarService,
             Dispatcher);
 
         _windowManager = new WindowManager(
@@ -60,6 +78,7 @@ public partial class App : Application
         _mediaService.Start();
         _audioVisualizerService.Start();
         _audioControlService.Start();
+        _ = _shellViewModel.Calendar.InitializeAsync();
 
         _trayService = new TrayService();
         _trayService.SetVisibleState(_settings.IsVisible);
@@ -70,10 +89,18 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _shellViewModel?.FlushPendingState();
+        if (_pomodoroService is not null)
+        {
+            _pomodoroService.ConfigChanged -= OnPomodoroConfigChanged;
+        }
+
         _trayService?.Dispose();
         _fullscreenService?.Dispose();
         _windowManager?.Dispose();
         _shellViewModel?.Dispose();
+        _googleCalendarService?.Dispose();
+        _pomodoroService?.Dispose();
         _clipboardService?.Dispose();
         _audioVisualizerService?.Dispose();
         _audioControlService?.Dispose();
@@ -81,6 +108,18 @@ public partial class App : Application
         _monitorService?.Dispose();
 
         base.OnExit(e);
+    }
+
+    private void OnPomodoroConfigChanged(PomodoroConfig config)
+    {
+        _settings = _settings with
+        {
+            PomodoroWorkMinutes = config.WorkMinutes,
+            PomodoroShortBreakMinutes = config.ShortBreakMinutes,
+            PomodoroLongBreakMinutes = config.LongBreakMinutes,
+            PomodoroChimeEnabled = config.ChimeEnabled
+        };
+        _settingsStore?.Save(_settings);
     }
 
     private void OnToggleVisibilityRequested()
@@ -91,7 +130,7 @@ public partial class App : Application
 
     private void OnSettingsRequested()
     {
-        if (_monitorService is null || _windowManager is null)
+        if (_monitorService is null || _windowManager is null || _googleCalendarService is null)
         {
             return;
         }
@@ -108,7 +147,7 @@ public partial class App : Application
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_monitorService, _settings, OnSettingsUpdated);
+        _settingsWindow = new SettingsWindow(_monitorService, _googleCalendarService, _settings, OnSettingsUpdated);
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
         _settingsWindow.Activate();

@@ -3,6 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:media="clr-namespace:DesktopIsland.Modules.Media"
         xmlns:clip="clr-namespace:DesktopIsland.Modules.Clipboard"
+        xmlns:notes="clr-namespace:DesktopIsland.Modules.Notes"
+        xmlns:pomo="clr-namespace:DesktopIsland.Modules.Pomodoro"
+        xmlns:cal="clr-namespace:DesktopIsland.Modules.Calendar"
         xmlns:controls="clr-namespace:DesktopIsland.UI.Controls"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -12,8 +15,8 @@
         ShowActivated="False"
         ResizeMode="NoResize"
         Focusable="False"
-        Width="460"
-        Height="290"
+        Width="500"
+        Height="324"
         RenderOptions.BitmapScalingMode="NearestNeighbor"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -25,8 +28,10 @@
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Foreground" Value="{DynamicResource IslandMutedTextBrush}" />
-            <Setter Property="Padding" Value="10,4" />
-            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="3,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -35,7 +40,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="10"
+                                CornerRadius="9"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -111,7 +116,7 @@
                 </Border.Effect>
 
                 <Grid ClipToBounds="True">
-                    <!-- Compact Pill Content (Idle / Playing Media / Transient 1.8s Hardware HUD) -->
+                    <!-- Compact Pill Content (Idle / Pomodoro / Playing Media / Transient 1.8s Hardware HUD) -->
                     <Grid x:Name="CompactContent" Opacity="1">
                         <!-- 1. Idle Pill -->
                         <StackPanel Orientation="Horizontal"
@@ -131,12 +136,41 @@
                                        VerticalAlignment="Center" />
                         </StackPanel>
 
-                        <!-- 2. Compact Media Pill (Circular Album Art + Auto-Scrolling Title + Centered Live Visualizer Bars) -->
+                        <!-- 2. Standalone Compact Pomodoro Pill -->
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding IsCompactPomodoro, Converter={StaticResource BoolToVis}}">
+                            <Ellipse Width="7"
+                                     Height="7"
+                                     Margin="0,0,7,0"
+                                     VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource IslandAccentBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Pomodoro.IsBreakPhase}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource IslandSecondaryAccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding Pomodoro.CountdownText}"
+                                       Foreground="{DynamicResource IslandTextBrush}"
+                                       FontFamily="Consolas, Segoe UI"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <!-- 3. Compact Media Pill (Circular Album Art + Auto-Scrolling Title + Optional Pomodoro Badge + Visualizer Bars) -->
                         <Grid Margin="8,0,8,0"
                               Visibility="{Binding IsCompactMedia, Converter={StaticResource BoolToVis}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
@@ -170,7 +204,34 @@
                                                        FontWeight="SemiBold"
                                                        VerticalAlignment="Center" />
 
-                            <ItemsControl Grid.Column="2"
+                            <!-- Coexisting Minimal Pomodoro Countdown Badge -->
+                            <Border Grid.Column="2"
+                                    Margin="0,0,6,0"
+                                    Padding="5,1"
+                                    CornerRadius="7"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource SettingsControlBrush}"
+                                    BorderThickness="1"
+                                    Visibility="{Binding Pomodoro.IsRunning, Converter={StaticResource BoolToVis}}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource IslandAccentBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Pomodoro.IsBreakPhase}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource IslandSecondaryAccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding Pomodoro.CountdownText}"
+                                           Foreground="{DynamicResource IslandTextBrush}"
+                                           FontFamily="Consolas, Segoe UI"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center" />
+                            </Border>
+
+                            <ItemsControl Grid.Column="3"
                                           Width="24"
                                           ItemsSource="{Binding Media.CompactBands}"
                                           Focusable="False"
@@ -194,7 +255,7 @@
                             </ItemsControl>
                         </Grid>
 
-                        <!-- 3. Transient 1.8s Hardware HUD Morph (External Volume / Mic Change) -->
+                        <!-- 4. Transient 1.8s Hardware HUD Morph (External Volume / Mic Change) -->
                         <Grid Margin="12,0"
                               Visibility="{Binding IsCompactHud, Converter={StaticResource BoolToVis}}">
                             <!-- Volume HUD -->
@@ -263,7 +324,7 @@
 
                     <!-- Expanded Interactive Module Shell -->
                     <Grid x:Name="ExpandedContent"
-                          Margin="14,12,14,12"
+                          Margin="14,11,14,12"
                           Opacity="0"
                           Visibility="Collapsed">
                         <Grid.RowDefinitions>
@@ -272,34 +333,37 @@
                         </Grid.RowDefinitions>
 
                         <!-- Navigation / Module Switcher Pill Bar -->
-                        <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
-                            <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False" VerticalAlignment="Center">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Style="{StaticResource ModuleTabButtonStyle}"
-                                                Command="{Binding DataContext.SelectTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                CommandParameter="{Binding Id}">
-                                            <TextBlock Text="{Binding Label}"
-                                                       FontFamily="Segoe UI Variable Text, Segoe UI"
-                                                       FontSize="11.5"
-                                                       FontWeight="SemiBold" />
-                                        </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <TextBlock x:Name="MonitorBadgeText"
-                                       DockPanel.Dock="Right"
-                                       Foreground="{DynamicResource IslandMutedTextBrush}"
-                                       FontFamily="Consolas, Segoe UI"
-                                       FontSize="10"
-                                       VerticalAlignment="Center" />
-                        </DockPanel>
+                        <ItemsControl Grid.Row="0"
+                                      Margin="0,0,0,9"
+                                      HorizontalAlignment="Center"
+                                      ItemsSource="{Binding Tabs}"
+                                      Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource ModuleTabButtonStyle}"
+                                            Command="{Binding DataContext.SelectTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding Id}"
+                                            ToolTip="{Binding Label}">
+                                        <Path Data="{Binding IconData}"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.35"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              Width="14"
+                                              Height="14"
+                                              Stretch="Uniform"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
 
                         <!-- Active Module Surface -->
                         <Grid Grid.Row="1">
@@ -308,6 +372,12 @@
                                              Visibility="{Binding DataContext.IsMediaTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                             <clip:ClipboardView DataContext="{Binding Clipboard}"
                                                 Visibility="{Binding DataContext.IsClipboardTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                            <notes:NotesView DataContext="{Binding Notes}"
+                                             Visibility="{Binding DataContext.IsNotesTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                            <pomo:PomodoroView DataContext="{Binding Pomodoro}"
+                                               Visibility="{Binding DataContext.IsPomodoroTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                            <cal:CalendarView DataContext="{Binding Calendar}"
+                                              Visibility="{Binding DataContext.IsCalendarTabActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
                         </Grid>
                     </Grid>
 
@@ -317,6 +387,14 @@
                             CornerRadius="0,0,4,4"
                             Opacity="0"
                             Visibility="Collapsed" />
+
+                    <!-- Subtle Pomodoro Completion Pulse Overlay -->
+                    <Border x:Name="CompletionPulseBorder"
+                            BorderBrush="{DynamicResource IslandAccentBrush}"
+                            BorderThickness="2"
+                            CornerRadius="17"
+                            Opacity="0"
+                            IsHitTestVisible="False" />
                 </Grid>
             </Border>
         </Grid>

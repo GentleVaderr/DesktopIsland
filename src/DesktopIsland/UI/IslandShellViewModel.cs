@@ -2,9 +2,12 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using DesktopIsland.Core;
 using DesktopIsland.Modules;
+using DesktopIsland.Modules.Calendar;
 using DesktopIsland.Modules.Clipboard;
 using DesktopIsland.Modules.HardwareHud;
 using DesktopIsland.Modules.Media;
+using DesktopIsland.Modules.Notes;
+using DesktopIsland.Modules.Pomodoro;
 using DesktopIsland.Services;
 
 namespace DesktopIsland.UI;
@@ -13,6 +16,7 @@ public enum CompactPresentationMode
 {
     Idle,
     Media,
+    Pomodoro,
     TransientHud
 }
 
@@ -32,16 +36,25 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         AudioVisualizerService visualizerService,
         AudioControlService audioControlService,
         ClipboardService clipboardService,
+        NotesService notesService,
+        PomodoroService pomodoroService,
+        GoogleCalendarService calendarService,
         Dispatcher dispatcher)
     {
         HardwareHud = new HardwareHudViewModel(audioControlService, dispatcher);
         Media = new MediaViewModel(mediaService, visualizerService, HardwareHud, dispatcher);
         Clipboard = new ClipboardViewModel(clipboardService, dispatcher);
+        Notes = new NotesViewModel(notesService, dispatcher);
+        Pomodoro = new PomodoroViewModel(pomodoroService, dispatcher);
+        Calendar = new CalendarViewModel(calendarService, dispatcher);
 
         Tabs = new[]
         {
-            new IslandModuleTab(IslandModuleId.MediaAudio, "Media & Audio") { IsSelected = true },
-            new IslandModuleTab(IslandModuleId.Clipboard, "Clipboard")
+            new IslandModuleTab(IslandModuleId.MediaAudio, "Medya", "M3,2 L11,6.5 L3,11 Z") { IsSelected = true },
+            new IslandModuleTab(IslandModuleId.Clipboard, "Pano", "M4,2 L9,2 L9,3.5 L11,3.5 L11,12 L2,12 L2,3.5 L4,3.5 Z M4.5,1 L8.5,1 L8.5,3 L4.5,3 Z"),
+            new IslandModuleTab(IslandModuleId.Notes, "Notlar", "M2,1.5 L10.5,1.5 L10.5,11.5 L2,11.5 Z M4,4.5 L8.5,4.5 M4,7 L8.5,7 M4,9.5 L7,9.5"),
+            new IslandModuleTab(IslandModuleId.Pomodoro, "Pomodoro", "M6.5,2 A4.8,4.8 0 1 1 6.49,2 Z M6.5,4 L6.5,6.8 L8.8,8"),
+            new IslandModuleTab(IslandModuleId.Calendar, "Takvim", "M2,3 L11,3 L11,11.5 L2,11.5 Z M2,5.5 L11,5.5 M4.5,1.5 L4.5,3.5 M8.5,1.5 L8.5,3.5")
         };
 
         SelectTabCommand = new RelayCommand<IslandModuleId>(SelectTab);
@@ -50,12 +63,17 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         Media.PropertyChanged += OnMediaPropertyChanged;
         Media.TrackChanged += OnMediaTrackChanged;
         HardwareHud.TransientHudVisibilityChanged += OnCompactDependencyChanged;
+        Pomodoro.RunningStateChanged += OnPomodoroRunningChanged;
+        Pomodoro.PhaseCompleted += OnPomodoroPhaseCompleted;
         RecalculateCompactMode();
     }
 
     public HardwareHudViewModel HardwareHud { get; }
     public MediaViewModel Media { get; }
     public ClipboardViewModel Clipboard { get; }
+    public NotesViewModel Notes { get; }
+    public PomodoroViewModel Pomodoro { get; }
+    public CalendarViewModel Calendar { get; }
     public IReadOnlyList<IslandModuleTab> Tabs { get; }
     public ICommand SelectTabCommand { get; }
 
@@ -68,12 +86,19 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(IsMediaTabActive));
                 OnPropertyChanged(nameof(IsClipboardTabActive));
+                OnPropertyChanged(nameof(IsNotesTabActive));
+                OnPropertyChanged(nameof(IsPomodoroTabActive));
+                OnPropertyChanged(nameof(IsCalendarTabActive));
+                ActiveTabChanged?.Invoke(value);
             }
         }
     }
 
     public bool IsMediaTabActive => ActiveTab == IslandModuleId.MediaAudio;
     public bool IsClipboardTabActive => ActiveTab == IslandModuleId.Clipboard;
+    public bool IsNotesTabActive => ActiveTab == IslandModuleId.Notes;
+    public bool IsPomodoroTabActive => ActiveTab == IslandModuleId.Pomodoro;
+    public bool IsCalendarTabActive => ActiveTab == IslandModuleId.Calendar;
 
     public CompactPresentationMode CompactMode
     {
@@ -84,6 +109,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
             {
                 OnPropertyChanged(nameof(IsCompactIdle));
                 OnPropertyChanged(nameof(IsCompactMedia));
+                OnPropertyChanged(nameof(IsCompactPomodoro));
                 OnPropertyChanged(nameof(IsCompactHud));
                 CompactModeChanged?.Invoke(value);
             }
@@ -92,11 +118,15 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
 
     public bool IsCompactIdle => CompactMode == CompactPresentationMode.Idle;
     public bool IsCompactMedia => CompactMode == CompactPresentationMode.Media;
+    public bool IsCompactPomodoro => CompactMode == CompactPresentationMode.Pomodoro;
     public bool IsCompactHud => CompactMode == CompactPresentationMode.TransientHud;
 
     public event Action<CompactPresentationMode>? CompactModeChanged;
     public event Action<string>? CompactMediaTitleChanged;
     public event Action<MediaSnapshot>? MediaTrackChanged;
+    public event Action<bool>? PomodoroCompactBadgeChanged;
+    public event Action<PomodoroPhase>? PomodoroCompleted;
+    public event Action<IslandModuleId>? ActiveTabChanged;
 
     public void SetPassiveMediaPeek(bool active)
     {
@@ -118,9 +148,25 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         }
     }
 
+    public void FlushPendingState()
+    {
+        Notes.FlushPendingSave();
+    }
+
     private void OnCompactDependencyChanged(bool _)
     {
         RecalculateCompactMode();
+    }
+
+    private void OnPomodoroRunningChanged(bool isRunning)
+    {
+        RecalculateCompactMode();
+        PomodoroCompactBadgeChanged?.Invoke(isRunning);
+    }
+
+    private void OnPomodoroPhaseCompleted(PomodoroPhase phase)
+    {
+        PomodoroCompleted?.Invoke(phase);
     }
 
     private void OnMediaPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -150,6 +196,10 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         {
             CompactMode = CompactPresentationMode.Media;
         }
+        else if (Pomodoro.IsRunning)
+        {
+            CompactMode = CompactPresentationMode.Pomodoro;
+        }
         else
         {
             CompactMode = CompactPresentationMode.Idle;
@@ -168,6 +218,11 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         Media.PropertyChanged -= OnMediaPropertyChanged;
         Media.TrackChanged -= OnMediaTrackChanged;
         HardwareHud.TransientHudVisibilityChanged -= OnCompactDependencyChanged;
+        Pomodoro.RunningStateChanged -= OnPomodoroRunningChanged;
+        Pomodoro.PhaseCompleted -= OnPomodoroPhaseCompleted;
+        Notes.Dispose();
+        Pomodoro.Dispose();
+        Calendar.Dispose();
         Media.Dispose();
         HardwareHud.Dispose();
         Clipboard.Dispose();

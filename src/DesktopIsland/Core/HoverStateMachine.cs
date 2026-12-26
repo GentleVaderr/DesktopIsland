@@ -74,11 +74,13 @@ public sealed class HoverStateMachine : IDisposable
     private readonly Func<TimeSpan> _clock;
     private bool _isPointerInside;
     private bool _isFullscreen;
+    private bool _isCollapseLocked;
     private TimeSpan? _hotzoneEnteredAt;
     private bool _disposed;
 
     public IslandVisualState State { get; private set; } = IslandVisualState.Compact;
     public bool IsFullscreen => _isFullscreen;
+    public bool IsCollapseLocked => _isCollapseLocked;
 
     public event Action<IslandVisualState>? StateChanged;
 
@@ -134,14 +136,65 @@ public sealed class HoverStateMachine : IDisposable
         _isPointerInside = false;
         _hoverInTimer.Stop();
 
-        if (State != IslandVisualState.Expanded)
+        if (State != IslandVisualState.Expanded || _isCollapseLocked)
         {
             return;
         }
 
+        StartHoverOutTimer();
+    }
+
+    /// <summary>
+    /// Locks the expanded island open while text input is active, suppressing hover-out collapse.
+    /// </summary>
+    public void SetCollapseLocked(bool locked)
+    {
+        if (_disposed || _isCollapseLocked == locked)
+        {
+            return;
+        }
+
+        _isCollapseLocked = locked;
+
+        if (locked)
+        {
+            _hoverOutTimer.Stop();
+        }
+        else if (State == IslandVisualState.Expanded && !_isPointerInside)
+        {
+            StartHoverOutTimer();
+        }
+    }
+
+    /// <summary>
+    /// Immediately unlocks hover-out and collapses from Expanded back to Compact or Tucked.
+    /// Used when exiting text input via Esc or outside click (Window.Deactivated).
+    /// </summary>
+    public void ForceCollapse()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _isCollapseLocked = false;
+        _isPointerInside = false;
+        _hoverInTimer.Stop();
+        _hoverOutTimer.Stop();
+        _passivePeekTimer.Stop();
+
+        if (State == IslandVisualState.Expanded)
+        {
+            var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
+            TransitionTo(restState);
+        }
+    }
+
+    private void StartHoverOutTimer()
+    {
         _hoverOutTimer.Start(_hoverOutGrace, () =>
         {
-            if (!_disposed && !_isPointerInside && State == IslandVisualState.Expanded)
+            if (!_disposed && !_isPointerInside && !_isCollapseLocked && State == IslandVisualState.Expanded)
             {
                 var restState = _isFullscreen ? IslandVisualState.Tucked : IslandVisualState.Compact;
                 TransitionTo(restState);

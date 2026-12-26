@@ -5,21 +5,26 @@ namespace DesktopIsland.Modules;
 public enum IslandModuleId
 {
     MediaAudio,
-    Clipboard
+    Clipboard,
+    Notes,
+    Pomodoro,
+    Calendar
 }
 
 public sealed class IslandModuleTab : ObservableObject
 {
     private bool _isSelected;
 
-    public IslandModuleTab(IslandModuleId id, string label)
+    public IslandModuleTab(IslandModuleId id, string label, string iconData)
     {
         Id = id;
         Label = label;
+        IconData = iconData;
     }
 
     public IslandModuleId Id { get; }
     public string Label { get; }
+    public string IconData { get; }
 
     public bool IsSelected
     {

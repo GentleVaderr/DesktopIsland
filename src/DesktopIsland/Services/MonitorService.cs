@@ -74,8 +74,8 @@ public sealed class MonitorService : IDisposable
             .ThenBy(m => m.Bounds.Top)
             .Select((m, idx) =>
             {
-                var tag = m.IsPrimary ? " (Primary)" : string.Empty;
-                var label = $"Display {idx + 1}{tag} — {m.Bounds.Width}×{m.Bounds.Height}";
+                var tag = m.IsPrimary ? " (Birincil)" : string.Empty;
+                var label = $"Ekran {idx + 1}{tag} — {m.Bounds.Width}×{m.Bounds.Height}";
                 return new MonitorInfo(
                     m.DeviceName,
                     label,

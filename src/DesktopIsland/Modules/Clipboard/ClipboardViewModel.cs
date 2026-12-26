@@ -70,7 +70,7 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
 
         if (_clipboardService.CopyToClipboard(id))
         {
-            StatusMessage = "Copied";
+            StatusMessage = "Kopyalandı";
             _statusTimer.Start(CopiedFeedbackDuration, () =>
             {
                 if (!_disposed)

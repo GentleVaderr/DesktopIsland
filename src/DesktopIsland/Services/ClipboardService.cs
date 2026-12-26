@@ -303,7 +303,7 @@ public sealed class ClipboardService : IDisposable
                     Kind: ClipboardEntryKind.Image,
                     ContentHash: hash,
                     Text: null,
-                    PreviewText: $"Image · {image.PixelWidth}×{image.PixelHeight}",
+                    PreviewText: $"Görsel · {image.PixelWidth}×{image.PixelHeight}",
                     ImagePngBytes: pngBytes,
                     Thumbnail: thumbnail,
                     CapturedAt: DateTimeOffset.Now);

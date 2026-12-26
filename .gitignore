@@ -17,3 +17,6 @@ TestResults/
 .gravitas/
 .DS_Store
 Thumbs.db
+
+## App-level OAuth secrets (use oauth.config.example.json as template)
+oauth.config.json

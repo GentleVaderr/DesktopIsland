@@ -3,26 +3,31 @@ using NAudio.Dsp;
 namespace DesktopIsland.Services;
 
 /// <summary>
-/// Pure FFT spectrum binning and silence-gate processor for the audio visualizer.
-/// Isolated from WASAPI hardware so FFT band mapping and >2s silence suspension are unit-testable.
+/// Pure FFT spectrum binning, automatic gain control (AGC), and silence-gate processor
+/// for the audio visualizer. Isolated from WASAPI hardware for deterministic unit testing.
 /// </summary>
 public sealed class AudioSpectrumProcessor
 {
     public const int FftLength = 1024;
     public const int FftExponent = 10; // 2^10 = 1024
     public const int BandCount = 12;
-    public const float SilenceRmsThreshold = 0.0012f;
+    public const float NoiseFloorPeakThreshold = 0.0005f;
+    public const float AgcMinPeakFloor = 0.002f;
+    public const float AgcDecayPerFrame = 0.97f;
+    public const double PerceptualGamma = 0.75;
     public static readonly TimeSpan DefaultSilenceTimeout = TimeSpan.FromSeconds(2);
 
     private readonly object _sync = new();
     private readonly float[] _sampleBuffer = new float[FftLength];
     private readonly Complex[] _fftBuffer = new Complex[FftLength];
     private readonly double[] _bands = new double[BandCount];
+    private readonly double[] _frameBandPeaks = new double[BandCount];
     private readonly TimeSpan _silenceTimeout;
     private readonly Func<TimeSpan> _clock;
 
     private int _sampleOffset;
     private int _sampleRate = 48000;
+    private float _runningPeak = AgcMinPeakFloor;
     private TimeSpan _lastActiveAt;
 
     public AudioSpectrumProcessor(TimeSpan? silenceTimeout = null, Func<TimeSpan>? clock = null)
@@ -38,6 +43,7 @@ public sealed class AudioSpectrumProcessor
         {
             _sampleRate = Math.Max(8000, sampleRate);
             _sampleOffset = 0;
+            _runningPeak = AgcMinPeakFloor;
             Array.Clear(_bands, 0, _bands.Length);
             _lastActiveAt = _clock();
         }
@@ -57,11 +63,15 @@ public sealed class AudioSpectrumProcessor
                 _sampleRate = sampleRate;
             }
 
-            double sumSquares = 0;
+            var chunkPeak = 0f;
             for (var i = 0; i < monoSamples.Length; i++)
             {
                 var sample = monoSamples[i];
-                sumSquares += sample * sample;
+                var abs = MathF.Abs(sample);
+                if (abs > chunkPeak)
+                {
+                    chunkPeak = abs;
+                }
 
                 _sampleBuffer[_sampleOffset++] = sample;
                 if (_sampleOffset >= FftLength)
@@ -71,8 +81,7 @@ public sealed class AudioSpectrumProcessor
                 }
             }
 
-            var rms = MathF.Sqrt((float)(sumSquares / monoSamples.Length));
-            if (rms >= SilenceRmsThreshold)
+            if (chunkPeak >= NoiseFloorPeakThreshold)
             {
                 _lastActiveAt = _clock();
             }
@@ -106,6 +115,32 @@ public sealed class AudioSpectrumProcessor
 
     private void ComputeFftFrame()
     {
+        var rawTimePeak = 0f;
+        for (var i = 0; i < FftLength; i++)
+        {
+            var abs = MathF.Abs(_sampleBuffer[i]);
+            if (abs > rawTimePeak)
+            {
+                rawTimePeak = abs;
+            }
+        }
+
+        // True silence below noise floor: decay bars cleanly to 0 and do not energize AGC.
+        if (rawTimePeak < NoiseFloorPeakThreshold)
+        {
+            for (var band = 0; band < BandCount; band++)
+            {
+                _bands[band] *= 0.72;
+                if (_bands[band] < 0.01)
+                {
+                    _bands[band] = 0;
+                }
+            }
+
+            _runningPeak = MathF.Max(AgcMinPeakFloor, _runningPeak * AgcDecayPerFrame);
+            return;
+        }
+
         for (var i = 0; i < FftLength; i++)
         {
             var window = FastFourierTransform.HannWindow(i, FftLength);
@@ -120,6 +155,7 @@ public sealed class AudioSpectrumProcessor
         var binHz = (double)_sampleRate / FftLength;
         var maxBin = (FftLength / 2) - 1;
 
+        var currentFramePeak = 0f;
         for (var band = 0; band < BandCount; band++)
         {
             var f0 = minFreq * Math.Pow(maxFreq / minFreq, (double)band / BandCount);
@@ -133,21 +169,35 @@ public sealed class AudioSpectrumProcessor
             {
                 var re = _fftBuffer[b].X;
                 var im = _fftBuffer[b].Y;
-                var mag = Math.Sqrt((re * re) + (im * im));
+                // Scale single-sided Hann-windowed magnitude by 4 so full-scale sine matches 1.0 amplitude units.
+                var mag = Math.Sqrt((re * re) + (im * im)) * 4.0;
                 if (mag > peak)
                 {
                     peak = mag;
                 }
             }
 
-            // Convert magnitude to perceptually pleasing 0..1 level using dB floor (-58 dB .. -6 dB).
-            var db = 20.0 * Math.Log10(peak + 1e-6);
-            var normalized = Math.Clamp((db + 58.0) / 52.0, 0.0, 1.0);
-
-            // Fast attack, smooth decay.
-            _bands[band] = normalized > _bands[band]
-                ? (_bands[band] * 0.25) + (normalized * 0.75)
-                : (_bands[band] * 0.72) + (normalized * 0.28);
+            _frameBandPeaks[band] = peak;
+            if (peak > currentFramePeak)
+            {
+                currentFramePeak = (float)peak;
+            }
         }
+
+        // Automatic Gain Control: fast attack, slow exponential decay with minimum floor.
+        _runningPeak = MathF.Max(_runningPeak, currentFramePeak);
+        var effectivePeak = MathF.Max(_runningPeak, AgcMinPeakFloor);
+
+        for (var band = 0; band < BandCount; band++)
+        {
+            var linear = Math.Clamp(_frameBandPeaks[band] / effectivePeak, 0.0, 1.0);
+            var perceptual = Math.Clamp(Math.Pow(linear, PerceptualGamma), 0.0, 1.0);
+
+            _bands[band] = perceptual > _bands[band]
+                ? (_bands[band] * 0.25) + (perceptual * 0.75)
+                : (_bands[band] * 0.72) + (perceptual * 0.28);
+        }
+
+        _runningPeak = MathF.Max(AgcMinPeakFloor, _runningPeak * AgcDecayPerFrame);
     }
 }

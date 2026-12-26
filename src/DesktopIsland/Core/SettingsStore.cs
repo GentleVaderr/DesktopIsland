@@ -8,7 +8,20 @@ public sealed record AppSettings(
     string? TargetMonitorDeviceName = null,
     bool ShowOnAllMonitors = false,
     string Theme = ThemeManager.DefaultTheme,
-    bool IsVisible = true);
+    bool IsVisible = true,
+    int PomodoroWorkMinutes = 25,
+    int PomodoroShortBreakMinutes = 5,
+    int PomodoroLongBreakMinutes = 15,
+    bool PomodoroChimeEnabled = true)
+{
+    public AppSettings Normalized() => this with
+    {
+        Theme = ThemeManager.NormalizeThemeName(Theme),
+        PomodoroWorkMinutes = Math.Clamp(PomodoroWorkMinutes, 1, 180),
+        PomodoroShortBreakMinutes = Math.Clamp(PomodoroShortBreakMinutes, 1, 60),
+        PomodoroLongBreakMinutes = Math.Clamp(PomodoroLongBreakMinutes, 1, 90)
+    };
+}
 
 public sealed class SettingsStore
 {
@@ -38,12 +51,7 @@ public sealed class SettingsStore
 
             var json = File.ReadAllText(_filePath);
             var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
-            if (loaded is null)
-            {
-                return new AppSettings();
-            }
-
-            return loaded with { Theme = ThemeManager.NormalizeThemeName(loaded.Theme) };
+            return loaded is null ? new AppSettings() : loaded.Normalized();
         }
         catch
         {
@@ -53,7 +61,7 @@ public sealed class SettingsStore
 
     public void Save(AppSettings settings)
     {
-        var normalized = settings with { Theme = ThemeManager.NormalizeThemeName(settings.Theme) };
+        var normalized = settings.Normalized();
         var directory = Path.GetDirectoryName(_filePath);
         if (!string.IsNullOrWhiteSpace(directory))
         {

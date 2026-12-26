@@ -1,28 +1,40 @@
 using System.Diagnostics;
 using System.Windows.Threading;
+using DesktopIsland.Core;
+using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
 namespace DesktopIsland.Services;
 
 /// <summary>
 /// Captures system audio via WASAPI Loopback and publishes 12 FFT bands capped at 30 FPS.
-/// Strictly suspends capture and timers when media is paused or silent for >2s to keep idle CPU < 1%.
+/// Automatically rebinds on default render device changes (e.g. plugging/unplugging headphones)
+/// and suspends capture/timers when media is paused or silent for >2s to keep idle CPU < 1%.
 /// </summary>
 public sealed class AudioVisualizerService : IDisposable
 {
     private static readonly TimeSpan FrameInterval = TimeSpan.FromMilliseconds(33); // ~30 FPS cap
+    private static readonly TimeSpan DeviceRebindDebounce = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan UnexpectedStopRetryDelay = TimeSpan.FromMilliseconds(250);
+    private const int MaxConsecutiveStopRetries = 2;
 
     private readonly MediaService _mediaService;
     private readonly Dispatcher _dispatcher;
     private readonly AudioSpectrumProcessor _processor = new();
     private readonly DispatcherTimer _publishTimer;
+    private readonly DispatcherDebounceTimer _rebindTimer;
+    private readonly RenderDeviceNotificationClient _deviceClient;
     private readonly double[] _frameBands = new double[AudioSpectrumProcessor.BandCount];
     private readonly double[] _zeroBands = new double[AudioSpectrumProcessor.BandCount];
     private readonly object _captureLock = new();
 
+    private MMDeviceEnumerator? _enumerator;
     private WasapiLoopbackCapture? _capture;
     private float[] _monoScratch = Array.Empty<float>();
+    private bool _shouldBeCapturing;
     private bool _isCapturing;
+    private int _consecutiveStopRetries;
     private bool _disposed;
 
     public bool IsCapturing => _isCapturing;
@@ -40,6 +52,9 @@ public sealed class AudioVisualizerService : IDisposable
         };
         _publishTimer.Tick += OnPublishTick;
 
+        _rebindTimer = new DispatcherDebounceTimer(_dispatcher);
+        _deviceClient = new RenderDeviceNotificationClient(this);
+
         _mediaService.StateChanged += OnMediaStateChanged;
     }
 
@@ -50,7 +65,30 @@ public sealed class AudioVisualizerService : IDisposable
             return;
         }
 
+        RegisterDeviceNotifications();
         OnMediaStateChanged(_mediaService.Current);
+    }
+
+    private void RegisterDeviceNotifications()
+    {
+        lock (_captureLock)
+        {
+            if (_disposed || _enumerator is not null)
+            {
+                return;
+            }
+
+            try
+            {
+                _enumerator = new MMDeviceEnumerator();
+                _enumerator.RegisterEndpointNotificationCallback(_deviceClient);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[AudioVisualizerService] Endpoint notification registration failed: {ex.Message}");
+                _enumerator = null;
+            }
+        }
     }
 
     private void OnMediaStateChanged(MediaSnapshot snapshot)
@@ -66,13 +104,62 @@ public sealed class AudioVisualizerService : IDisposable
             return;
         }
 
-        if (snapshot.IsPlaying)
+        _shouldBeCapturing = snapshot.IsPlaying;
+
+        if (_shouldBeCapturing)
         {
+            _consecutiveStopRetries = 0;
             StartCapture();
         }
         else
         {
+            _rebindTimer.Stop();
             SuspendCapture();
+        }
+    }
+
+    private void OnDefaultRenderDeviceChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _dispatcher.BeginInvoke(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _consecutiveStopRetries = 0;
+            ScheduleDeviceRebind(DeviceRebindDebounce);
+        });
+    }
+
+    private void ScheduleDeviceRebind(TimeSpan delay)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _rebindTimer.Start(delay, PerformDeviceRebind);
+    }
+
+    private void PerformDeviceRebind()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Always tear down capture bound to the old render endpoint.
+        SuspendCapture(emitZeros: !_shouldBeCapturing);
+
+        if (_shouldBeCapturing)
+        {
+            StartCapture();
         }
     }
 
@@ -90,9 +177,10 @@ public sealed class AudioVisualizerService : IDisposable
                 return;
             }
 
+            WasapiLoopbackCapture? capture = null;
             try
             {
-                var capture = new WasapiLoopbackCapture();
+                capture = new WasapiLoopbackCapture();
                 _processor.Reset(capture.WaveFormat.SampleRate);
                 capture.DataAvailable += OnDataAvailable;
                 capture.RecordingStopped += OnRecordingStopped;
@@ -100,11 +188,26 @@ public sealed class AudioVisualizerService : IDisposable
 
                 _capture = capture;
                 _isCapturing = true;
+                _consecutiveStopRetries = 0;
             }
             catch (Exception ex)
             {
                 // Exclusive-mode games or missing endpoints can block loopback; degrade gracefully.
                 Debug.WriteLine($"[AudioVisualizerService] Loopback capture unavailable: {ex.Message}");
+                if (capture is not null)
+                {
+                    capture.DataAvailable -= OnDataAvailable;
+                    capture.RecordingStopped -= OnRecordingStopped;
+                    try
+                    {
+                        capture.Dispose();
+                    }
+                    catch
+                    {
+                        // Ignore cleanup errors.
+                    }
+                }
+
                 _isCapturing = false;
                 return;
             }
@@ -113,7 +216,7 @@ public sealed class AudioVisualizerService : IDisposable
         _publishTimer.Start();
     }
 
-    private void SuspendCapture()
+    private void SuspendCapture(bool emitZeros = true)
     {
         _publishTimer.Stop();
 
@@ -125,32 +228,42 @@ public sealed class AudioVisualizerService : IDisposable
             _capture = null;
         }
 
-        if (toDispose is not null)
+        DisposeCaptureInstance(toDispose);
+
+        if (emitZeros)
+        {
+            BandsUpdated?.Invoke(_zeroBands);
+        }
+    }
+
+    private void DisposeCaptureInstance(WasapiLoopbackCapture? capture)
+    {
+        if (capture is null)
+        {
+            return;
+        }
+
+        try
+        {
+            capture.DataAvailable -= OnDataAvailable;
+            capture.RecordingStopped -= OnRecordingStopped;
+            capture.StopRecording();
+        }
+        catch
+        {
+            // Ignore stop errors if audio endpoint vanished.
+        }
+        finally
         {
             try
             {
-                toDispose.DataAvailable -= OnDataAvailable;
-                toDispose.RecordingStopped -= OnRecordingStopped;
-                toDispose.StopRecording();
+                capture.Dispose();
             }
             catch
             {
-                // Ignore stop errors if audio endpoint vanished.
-            }
-            finally
-            {
-                try
-                {
-                    toDispose.Dispose();
-                }
-                catch
-                {
-                    // Ignore dispose errors.
-                }
+                // Ignore dispose errors.
             }
         }
-
-        BandsUpdated?.Invoke(_zeroBands);
     }
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
@@ -228,11 +341,25 @@ public sealed class AudioVisualizerService : IDisposable
             return;
         }
 
+        if (e.Exception is not null)
+        {
+            Debug.WriteLine($"[AudioVisualizerService] Loopback stopped unexpectedly: {e.Exception.Message}");
+        }
+
         _dispatcher.BeginInvoke(() =>
         {
-            if (!_disposed && ReferenceEquals(sender, _capture))
+            if (_disposed || !ReferenceEquals(sender, _capture))
             {
-                SuspendCapture();
+                return;
+            }
+
+            SuspendCapture();
+
+            // Recover gracefully when an audio endpoint disappears while media is still playing.
+            if (_shouldBeCapturing && _consecutiveStopRetries < MaxConsecutiveStopRetries)
+            {
+                _consecutiveStopRetries++;
+                ScheduleDeviceRebind(UnexpectedStopRetryDelay);
             }
         });
     }
@@ -265,6 +392,46 @@ public sealed class AudioVisualizerService : IDisposable
         _disposed = true;
         _mediaService.StateChanged -= OnMediaStateChanged;
         _publishTimer.Tick -= OnPublishTick;
-        SuspendCapture();
+        _rebindTimer.Dispose();
+
+        lock (_captureLock)
+        {
+            if (_enumerator is not null)
+            {
+                try
+                {
+                    _enumerator.UnregisterEndpointNotificationCallback(_deviceClient);
+                    _enumerator.Dispose();
+                }
+                catch
+                {
+                    // Ignore shutdown errors.
+                }
+
+                _enumerator = null;
+            }
+        }
+
+        SuspendCapture(emitZeros: false);
+    }
+
+    private sealed class RenderDeviceNotificationClient : IMMNotificationClient
+    {
+        private readonly AudioVisualizerService _owner;
+
+        public RenderDeviceNotificationClient(AudioVisualizerService owner) => _owner = owner;
+
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
+        {
+            if (flow == DataFlow.Render && (role == Role.Multimedia || role == Role.Console))
+            {
+                _owner.OnDefaultRenderDeviceChanged();
+            }
+        }
+
+        public void OnDeviceAdded(string pwstrDeviceId) { }
+        public void OnDeviceRemoved(string deviceId) { }
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
+        public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
     }
 }

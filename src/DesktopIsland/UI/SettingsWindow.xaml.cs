@@ -9,26 +9,31 @@ namespace DesktopIsland.UI;
 public partial class SettingsWindow : Window
 {
     private readonly MonitorService _monitorService;
+    private readonly GoogleCalendarService _calendarService;
     private readonly Action<AppSettings> _onSettingsChanged;
     private AppSettings _currentSettings;
     private bool _isUpdatingUi;
 
     public SettingsWindow(
         MonitorService monitorService,
+        GoogleCalendarService calendarService,
         AppSettings initialSettings,
         Action<AppSettings> onSettingsChanged)
     {
         InitializeComponent();
 
         _monitorService = monitorService;
+        _calendarService = calendarService;
         _currentSettings = initialSettings;
         _onSettingsChanged = onSettingsChanged;
 
         _monitorService.MonitorsChanged += OnMonitorsChanged;
+        _calendarService.StateChanged += OnCalendarStateChanged;
         Closed += OnWindowClosed;
 
         PopulateMonitors();
         RefreshState(initialSettings);
+        RefreshCalendarUi();
     }
 
     public void RefreshState(AppSettings settings)
@@ -52,6 +57,61 @@ public partial class SettingsWindow : Window
         {
             _isUpdatingUi = false;
         }
+    }
+
+    private void RefreshCalendarUi()
+    {
+        CalendarStatusText.Text = _calendarService.StatusMessage;
+
+        if (_calendarService.IsConnecting)
+        {
+            CalendarActionButton.Content = "Google ile Bağlan";
+            CalendarActionButton.IsEnabled = false;
+            CalendarCancelButton.Visibility = Visibility.Visible;
+            return;
+        }
+
+        CalendarCancelButton.Visibility = Visibility.Collapsed;
+        if (_calendarService.IsConnected)
+        {
+            CalendarActionButton.Content = "Bağlantıyı Kes";
+            CalendarActionButton.IsEnabled = true;
+        }
+        else
+        {
+            CalendarActionButton.Content = "Google ile Bağlan";
+            CalendarActionButton.IsEnabled = _calendarService.IsConfigured;
+        }
+    }
+
+    private void OnCalendarStateChanged(CalendarConnectionState state, string message)
+    {
+        Dispatcher.BeginInvoke(RefreshCalendarUi);
+    }
+
+    private async void OnCalendarActionClicked(object sender, RoutedEventArgs e)
+    {
+        CalendarActionButton.IsEnabled = false;
+        try
+        {
+            if (_calendarService.IsConnected)
+            {
+                await _calendarService.DisconnectAsync();
+            }
+            else
+            {
+                await _calendarService.ConnectAsync();
+            }
+        }
+        finally
+        {
+            RefreshCalendarUi();
+        }
+    }
+
+    private void OnCalendarCancelClicked(object sender, RoutedEventArgs e)
+    {
+        _calendarService.CancelConnect();
     }
 
     private void PopulateMonitors()
@@ -153,6 +213,7 @@ public partial class SettingsWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _monitorService.MonitorsChanged -= OnMonitorsChanged;
+        _calendarService.StateChanged -= OnCalendarStateChanged;
         Closed -= OnWindowClosed;
     }
 }
