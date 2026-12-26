@@ -19,5 +19,6 @@ TestResults/
 .DS_Store
 Thumbs.db
 
-## App-level OAuth secrets (use oauth.config.example.json as template)
+## App-level OAuth config files
 oauth.config.json
+oauth.config.example.json
