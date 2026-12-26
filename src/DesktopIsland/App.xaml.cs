@@ -36,7 +36,7 @@ public partial class App : Application
         _settingsStore = new SettingsStore();
         _settings = _settingsStore.Load();
 
-        ThemeManager.ApplyTheme(this, _settings.Theme);
+        ThemeService.ApplyTheme(this, _settings);
 
         _monitorService = new MonitorService();
         _fullscreenService = new FullscreenMonitorService(_monitorService, Dispatcher);
@@ -166,7 +166,7 @@ public partial class App : Application
 
     private void PersistAndApplySettings()
     {
-        ThemeManager.ApplyTheme(this, _settings.Theme);
+        ThemeService.ApplyTheme(this, _settings);
         _shellViewModel?.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
         _windowManager?.ApplySettings(_settings);
         _trayService?.SetVisibleState(_settings.IsVisible);

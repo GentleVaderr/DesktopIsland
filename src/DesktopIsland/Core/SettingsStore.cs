@@ -1,26 +1,30 @@
 using System.IO;
 using System.Text.Json;
-using DesktopIsland.UI.Themes;
+using DesktopIsland.Services;
 
 namespace DesktopIsland.Core;
 
 public sealed record AppSettings(
     string? TargetMonitorDeviceName = null,
     bool ShowOnAllMonitors = false,
-    string Theme = ThemeManager.DefaultTheme,
+    string Theme = ThemeService.DefaultThemeId,
     bool IsVisible = true,
     int PomodoroWorkMinutes = 25,
     int PomodoroShortBreakMinutes = 5,
     int PomodoroLongBreakMinutes = 15,
     bool PomodoroChimeEnabled = true,
-    bool ShowPetInCompactIsland = true)
+    bool ShowPetInCompactIsland = true,
+    double BackgroundOpacity = ThemeService.DefaultOpacity,
+    CustomThemeColors? CustomColors = null)
 {
     public AppSettings Normalized() => this with
     {
-        Theme = ThemeManager.NormalizeThemeName(Theme),
+        Theme = ThemeService.NormalizeThemeId(Theme),
         PomodoroWorkMinutes = Math.Clamp(PomodoroWorkMinutes, 1, 180),
         PomodoroShortBreakMinutes = Math.Clamp(PomodoroShortBreakMinutes, 1, 60),
-        PomodoroLongBreakMinutes = Math.Clamp(PomodoroLongBreakMinutes, 1, 90)
+        PomodoroLongBreakMinutes = Math.Clamp(PomodoroLongBreakMinutes, 1, 90),
+        BackgroundOpacity = ThemeService.NormalizeOpacity(BackgroundOpacity),
+        CustomColors = (CustomColors ?? new CustomThemeColors()).Normalized()
     };
 }
 

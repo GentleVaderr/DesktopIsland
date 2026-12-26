@@ -301,13 +301,22 @@ Run("SettingsStore: JSON round-trip and corrupt-file fallback", () =>
     try
     {
         var store = new SettingsStore(path);
-        var saved = new AppSettings(@"\\.\DISPLAY2", ShowOnAllMonitors: true, Theme: "Catppuccin", IsVisible: false);
+        var saved = new AppSettings(
+            @"\\.\DISPLAY2",
+            ShowOnAllMonitors: true,
+            Theme: "tokyo-night",
+            IsVisible: false,
+            BackgroundOpacity: 0.65,
+            CustomColors: new CustomThemeColors(Background: "#101018", Accent: "#00FFAA")).Normalized();
         store.Save(saved);
 
         var loaded = store.Load();
         AssertEqual(saved, loaded, "Round-trip equality");
 
-        // Unknown theme normalizes to Dark
+        // Legacy alias and unknown theme normalize cleanly
+        File.WriteAllText(path, """{"Theme":"Catppuccin","ShowOnAllMonitors":true,"IsVisible":true}""");
+        AssertEqual(ThemeService.DefaultThemeId, store.Load().Theme, "Legacy Catppuccin alias maps to catppuccin-mocha");
+
         File.WriteAllText(path, """{"Theme":"UnknownTheme","ShowOnAllMonitors":true,"IsVisible":true}""");
         var normalized = store.Load();
         AssertEqual(ThemeManager.DefaultTheme, normalized.Theme, "Unknown theme fallback");
@@ -1130,6 +1139,49 @@ Run("VirtualPetViewModel: compact mode roams horizontally when awake, stays stat
             Directory.Delete(tempDir, recursive: true);
         }
     }
+});
+
+Run("ThemeService: 13 presets + Custom palette, hex validation, and alpha-only BackgroundOpacity clamping", () =>
+{
+    var palettes = ThemeService.GetAllPalettes();
+    AssertEqual(14, palettes.Count, "13 built-in palettes + Özel (Custom)");
+    AssertEqual(ThemeService.DefaultThemeId, ThemeService.NormalizeThemeId(null), "Default is catppuccin-mocha");
+    AssertEqual("monokai", ThemeService.NormalizeThemeId("Monokai"), "Name/legacy normalization");
+    AssertEqual("kanagawa-wave", ThemeService.NormalizeThemeId("Kanagawa Wave"), "Full name normalization");
+    AssertEqual(ThemeService.CustomThemeId, ThemeService.NormalizeThemeId("Özel (Custom)"), "Custom alias normalization");
+
+    // Hex validation
+    AssertTrue(ThemeService.TryNormalizeHex("#aabbcc", out var hex1) && hex1 == "#AABBCC", "Lowercase hex normalizes");
+    AssertTrue(ThemeService.TryNormalizeHex("00ff88", out var hex2) && hex2 == "#00FF88", "Bare 6-digit hex normalizes");
+    AssertTrue(!ThemeService.TryNormalizeHex("#12345", out _), "5-digit hex rejected");
+    AssertTrue(!ThemeService.TryNormalizeHex("#GGGGGG", out _), "Non-hex chars rejected");
+
+    // Opacity clamping [0.20..1.00]
+    AssertEqual(0.20, ThemeService.NormalizeOpacity(0.05), "Clamps min opacity to 0.20");
+    AssertEqual(1.00, ThemeService.NormalizeOpacity(1.50), "Clamps max opacity to 1.00");
+    AssertEqual(0.88, ThemeService.NormalizeOpacity(double.NaN), "NaN falls back to 0.88");
+
+    // ResourceDictionary applies opacity ONLY to background/surface alpha; text/border/accent stay 100% opaque
+    var custom = new CustomThemeColors(
+        Background: "#101420",
+        Surface: "#181E2E",
+        Border: "#445566",
+        Accent: "#00F0FF",
+        SecondaryAccent: "#FF2E97",
+        TextPrimary: "#E0F7FF");
+    var customPalette = ThemeService.ResolvePalette(ThemeService.CustomThemeId, custom);
+    var dict = ThemeService.BuildResourceDictionary(customPalette, backgroundOpacity: 0.50);
+
+    var bgBrush = (System.Windows.Media.SolidColorBrush)dict["IslandBackgroundBrush"];
+    var textBrush = (System.Windows.Media.SolidColorBrush)dict["IslandTextBrush"];
+    var borderBrush = (System.Windows.Media.SolidColorBrush)dict["IslandBorderBrush"];
+    var accentBrush = (System.Windows.Media.SolidColorBrush)dict["IslandAccentBrush"];
+
+    AssertEqual((byte)128, bgBrush.Color.A, "50% BackgroundOpacity yields ~128 alpha on IslandBackgroundBrush");
+    AssertEqual((byte)255, textBrush.Color.A, "Text remains 100% opaque");
+    AssertEqual((byte)255, borderBrush.Color.A, "Border remains 100% opaque");
+    AssertEqual((byte)255, accentBrush.Color.A, "Accent remains 100% opaque");
+    AssertEqual("#00F0FF", ThemeService.ToHex(accentBrush.Color), "Custom accent color applied");
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");
