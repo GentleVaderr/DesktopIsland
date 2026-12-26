@@ -977,7 +977,7 @@ Run("VirtualPetService: offline decay clamps at 0, dirty alert, sleep recovery, 
     }
 });
 
-Run("PixelSpriteRenderer: 6 species (incl. Fox/Frog) x 8 Tamagotchi states, 6 particles, and custom PNG sprite-sheet loader", () =>
+Run("PixelSpriteRenderer: 6 species (incl. Fox/Frog) x 9 Tamagotchi states, 6 particles, and custom PNG sprite-sheet loader", () =>
 {
     var allSpecies = Enum.GetValues<PetSpecies>();
     AssertEqual(6, allSpecies.Length, "Must include 6 species: Cat, Dog, Dino, Ghost, Fox, Frog");
@@ -1009,6 +1009,14 @@ Run("PixelSpriteRenderer: 6 species (incl. Fox/Frog) x 8 Tamagotchi states, 6 pa
                 }
 
                 AssertTrue(opaqueCount >= 20, $"{species}/{state} must contain visible 1-bit pixel art");
+            }
+
+            // The compact pill shows only the bottom 15 rows, so nothing may be drawn above them.
+            foreach (var frame in PixelSpriteRenderer.GetFrames(species, state, customSpritesDirectory: emptyCustomDir, compact: true))
+            {
+                var top = new byte[24 * 9 * 4];
+                frame.CopyPixels(new System.Windows.Int32Rect(0, 0, 24, 9), top, 24 * 4, 0);
+                AssertTrue(top.All(b => b == 0), $"{species}/{state} compact pose must not be clipped");
             }
         }
     }
@@ -1081,7 +1089,7 @@ Run("SettingsStore: ShowPetInCompactIsland defaults to true and round-trips", ()
     }
 });
 
-Run("VirtualPetViewModel: compact mode roams horizontally when awake, stays stationary when sleeping, pauses timer on expand/tuck", () =>
+Run("VirtualPetViewModel: compact mode roams horizontally when awake, walks to the center to sleep, pauses timer on expand/tuck", () =>
 {
     var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.CompactRoamTest.{Guid.NewGuid():N}");
     var statePath = Path.Combine(tempDir, "pet_state.json");
@@ -1123,13 +1131,26 @@ Run("VirtualPetViewModel: compact mode roams horizontally when awake, stays stat
 
         AssertTrue(moved && sawWalk, "Awake compact pet must roam horizontally");
 
-        // Sleeping stops roaming immediately and keeps pet stationary
+        // Sleeping: walk to the exact center first, lie down only there, then stay put
+        bool ShowsSleep() => PixelSpriteRenderer
+            .GetFrames(svc.CurrentSnapshot.Species, PetAnimationState.Sleep, compact: true)
+            .Any(f => ReferenceEquals(f, vm.CompactSprite));
+        AssertTrue(vm.CompactPetX != VirtualPetViewModel.CompactCenterX, "Test needs an off-center start");
         svc.ToggleSleep();
-        var sleepX = vm.CompactPetX;
+        for (var i = 0; i < 40 && vm.CompactPetX != VirtualPetViewModel.CompactCenterX; i++)
+        {
+            AssertTrue(!ShowsSleep(), "Must not sleep before reaching the center");
+            var before = Math.Abs(vm.CompactPetX - VirtualPetViewModel.CompactCenterX);
+            vm.StepCompactTick();
+            AssertTrue(Math.Abs(vm.CompactPetX - VirtualPetViewModel.CompactCenterX) < before, "Moves toward the center");
+        }
+
+        AssertEqual(VirtualPetViewModel.CompactCenterX, vm.CompactPetX, "Reaches the exact center");
+        AssertTrue(ShowsSleep(), "Falls asleep at the center");
         for (var i = 0; i < 40; i++)
         {
             vm.StepCompactTick();
-            AssertEqual(sleepX, vm.CompactPetX, "Sleeping compact pet must remain stationary");
+            AssertEqual(VirtualPetViewModel.CompactCenterX, vm.CompactPetX, "Sleeping compact pet must stay centered");
             AssertTrue(!vm.IsCompactWalking, "Sleeping compact pet must not walk");
         }
     }
@@ -1139,6 +1160,51 @@ Run("VirtualPetViewModel: compact mode roams horizontally when awake, stays stat
         {
             Directory.Delete(tempDir, recursive: true);
         }
+    }
+});
+
+Run("VirtualPetViewModel: petting plays the love animation once and never wakes a sleeping pet", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland.PetLoveTest.{Guid.NewGuid():N}");
+    try
+    {
+        using var svc = new VirtualPetService(mediaService: null, dispatcher: null, stateFilePath: Path.Combine(tempDir, "pet_state.json"));
+        using var vm = new VirtualPetViewModel(svc, System.Windows.Threading.Dispatcher.CurrentDispatcher, rng: new Random(42));
+        bool Shows(PetAnimationState state) => PixelSpriteRenderer
+            .GetFrames(svc.CurrentSnapshot.Species, state)
+            .Any(f => ReferenceEquals(f, vm.CurrentSprite));
+
+        vm.PetCommand.Execute(null);
+        vm.StepStageTick();
+        AssertTrue(Shows(PetAnimationState.Love), "Click shows love frames");
+        for (var i = 0; i < 16; i++)
+        {
+            vm.StepStageTick();
+        }
+
+        AssertTrue(!Shows(PetAnimationState.Love), "Love ends on its own");
+
+        svc.ToggleSleep();
+        vm.PetCommand.Execute(null);
+        vm.StepStageTick();
+        AssertTrue(Shows(PetAnimationState.Sleep), "Sleeping pet keeps sleeping");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("IslandWindow: compact pet always uses a whole-pixel scale", () =>
+{
+    foreach (var dpi in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 })
+    {
+        var pixelScale = IslandWindow.ComputeCompactPetSize(dpi) * dpi / PixelSpriteRenderer.SpriteSize;
+        AssertTrue(Math.Abs(pixelScale - Math.Round(pixelScale)) < 0.0001 && pixelScale >= 2, $"Scale {pixelScale} at {dpi}");
+        AssertTrue(14 * pixelScale / dpi <= 30, $"Pose fits the pill at {dpi}");
     }
 });
 

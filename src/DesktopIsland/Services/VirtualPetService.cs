@@ -23,7 +23,10 @@ public enum PetAnimationState
     Play,
     Dance,
     Sleep,
-    Dirty
+    Dirty,
+
+    /// <summary>Played by the view model when the pet is clicked; the service never reports it.</summary>
+    Love
 }
 
 public enum PetParticleKind

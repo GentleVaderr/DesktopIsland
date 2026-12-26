@@ -8,6 +8,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using DesktopIsland.Core;
 using DesktopIsland.Core.Win32;
+using DesktopIsland.Modules.VirtualPet;
 using DesktopIsland.Services;
 
 namespace DesktopIsland.UI;
@@ -73,6 +74,7 @@ public partial class IslandWindow : Window
     public IslandWindow(MonitorInfo monitor, IslandShellViewModel shellViewModel)
     {
         InitializeComponent();
+        UpdateCompactPetSize(monitor.ScaleY);
 
         _monitor = monitor;
         _shellViewModel = shellViewModel;
@@ -141,6 +143,7 @@ public partial class IslandWindow : Window
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
+        UpdateCompactPetSize(newDpi.DpiScaleY);
 
         if (_hwnd != 0)
         {
@@ -153,9 +156,27 @@ public partial class IslandWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         _hwnd = new WindowInteropHelper(this).Handle;
+        UpdateCompactPetSize(VisualTreeHelper.GetDpi(this).DpiScaleY);
         ApplyPhysicalPlacement(_monitor);
         ApplyClickThrough(_hoverStateMachine.State == IslandVisualState.Tucked);
         HandleInitialized?.Invoke(_hwnd);
+    }
+
+    /// <summary>Whole-pixel scale at which the 14 rows of a compact pet pose fit inside the idle pill.</summary>
+    public static double ComputeCompactPetSize(double dpiScale)
+    {
+        const double innerHeight = CompactIdleHeight - 2;
+        const int poseRows = 14;
+        var pixelScale = Math.Max(1, (int)Math.Floor(innerHeight * dpiScale / poseRows));
+        return PixelSpriteRenderer.SpriteSize * pixelScale / dpiScale;
+    }
+
+    private void UpdateCompactPetSize(double dpiScale)
+    {
+        var size = ComputeCompactPetSize(dpiScale);
+        Resources["CompactPetSize"] = size;
+        // CompactPetX addresses a 22-wide slot; keep the larger sprite centered on it.
+        Resources["CompactPetMargin"] = new Thickness((22 - size) / 2, 0, 0, 0);
     }
 
     private void ApplyPhysicalPlacement(MonitorInfo monitor)

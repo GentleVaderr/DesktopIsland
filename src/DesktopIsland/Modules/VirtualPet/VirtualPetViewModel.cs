@@ -74,13 +74,17 @@ public sealed class PetParticleItem : ObservableObject
 
 public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 {
-    private const double StageMinX = 12.0;
-    private const double StageMaxX = 116.0;
-    private const double StageBaseY = 44.0;
+    private const double StageMinX = 0.0;
+    private const double StageMaxX = 76.0;
+
+    // The 24px sprite is drawn at 4x, so moving in steps of 4 keeps the pet on the LCD pixel grid.
+    private const double StagePixel = 4.0;
+    private const double StageBaseY = 12.0;
+    private const int LoveDurationTicks = 16;
 
     public const double CompactMinX = 10.0;
     public const double CompactMaxX = 146.0;
-    private const double CompactCenterX = 78.0;
+    public const double CompactCenterX = 78.0;
     private const double CompactWalkStep = 2.6;
 
     private static readonly TimeSpan StageTickInterval = TimeSpan.FromMilliseconds(160);
@@ -106,8 +110,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
     private BitmapSource _currentSprite;
     private BitmapSource _compactSprite;
     private BitmapSource _poopSprite;
-    private double _petX = 64.0;
-    private double _petY = StageBaseY;
+    private double _petX = 40.0;
     private double _facingScaleX = 1.0;
     private double _compactPetX = CompactCenterX;
     private double _compactFacingScaleX = 1.0;
@@ -117,7 +120,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
     private bool _isStageActive;
     private bool _isCompactActive;
     private bool _isPatrolWalking;
-    private double _patrolTargetX = 64.0;
+    private double _patrolTargetX = 40.0;
     private int _patrolRestTicks = 12;
     private bool _isCompactWalking;
     private double _compactTargetX = CompactCenterX;
@@ -126,7 +129,11 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
     private int _compactAnimTick;
     private int _frameIndex;
     private int _compactFrameIndex;
-    private int _petBounceTicks;
+    private int _loveTicks;
+    private bool _isCustomStageSprite;
+    private bool _isCustomCompactSprite;
+    private PetAnimationState _shownStageAnimation = PetAnimationState.Idle;
+    private PetAnimationState _shownCompactAnimation = PetAnimationState.Idle;
     private bool _disposed;
 
     public VirtualPetViewModel(VirtualPetService petService, Dispatcher dispatcher, Random? rng = null)
@@ -149,7 +156,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
         RefreshLcdPalette(notify: false);
 
         _currentSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, _snapshot.AnimationState, 0, _lcdPixelColor, _lcdMutedColor);
-        _compactSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, GetEffectiveCompactAnimation(), 0, _compactPixelColor, _compactMutedColor);
+        _compactSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, GetEffectiveCompactAnimation(), 0, _compactPixelColor, _compactMutedColor, compact: true);
         _poopSprite = PixelSpriteRenderer.GetParticleSprite(PetParticleKind.Poop, _lcdPixelColor, _lcdMutedColor);
 
         SpeciesOptions = new[]
@@ -308,10 +315,19 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _petX, value);
     }
 
-    public double PetY
+    public double PetY => StageBaseY;
+
+    /// <summary>User-supplied sprites have no built-in margin for props, so the views draw them smaller.</summary>
+    public bool IsCustomStageSprite
     {
-        get => _petY;
-        private set => SetProperty(ref _petY, value);
+        get => _isCustomStageSprite;
+        private set => SetProperty(ref _isCustomStageSprite, value);
+    }
+
+    public bool IsCustomCompactSprite
+    {
+        get => _isCustomCompactSprite;
+        private set => SetProperty(ref _isCustomCompactSprite, value);
     }
 
     public double FacingScaleX
@@ -409,7 +425,12 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
     private void OnPetClicked()
     {
-        _petBounceTicks = 4;
+        // Never interrupt sleep or a running care action; the service still counts the click.
+        if (_snapshot.AnimationState is PetAnimationState.Idle or PetAnimationState.Dirty or PetAnimationState.Dance)
+        {
+            _loveTicks = LoveDurationTicks;
+        }
+
         _petService.Pet();
     }
 
@@ -479,8 +500,14 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
         if (animChanged || speciesChanged || lcdModeChanged)
         {
+            _animTick = 0;
             _frameIndex = 0;
             _compactFrameIndex = 0;
+            if (animChanged)
+            {
+                _loveTicks = 0;
+            }
+
             if (next.AnimationState != PetAnimationState.Idle)
             {
                 _isPatrolWalking = false;
@@ -488,7 +515,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
             if (next.IsSleeping)
             {
-                _isCompactWalking = false;
+                _isCompactWalking = !IsCompactPetCentered;
             }
 
             RefreshSprites();
@@ -582,20 +609,52 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
     private void RefreshSprites()
     {
-        CurrentSprite = PixelSpriteRenderer.GetFrame(
-            _snapshot.Species,
-            GetEffectiveStageAnimation(),
-            _frameIndex,
-            _lcdPixelColor,
-            _lcdMutedColor);
-        CompactSprite = PixelSpriteRenderer.GetFrame(
-            _snapshot.Species,
-            GetEffectiveCompactAnimation(),
-            _compactFrameIndex,
-            _compactPixelColor,
-            _compactMutedColor);
+        ShowStageFrame(GetEffectiveStageAnimation());
+        ShowCompactFrame(GetEffectiveCompactAnimation(), _compactFrameIndex);
         PoopSprite = PixelSpriteRenderer.GetParticleSprite(PetParticleKind.Poop, _lcdPixelColor, _lcdMutedColor);
     }
+
+    private void ShowStageFrame(PetAnimationState animation)
+    {
+        _shownStageAnimation = animation;
+        if (HasDirectionalProps(animation))
+        {
+            FacingScaleX = 1.0;
+        }
+
+        IsCustomStageSprite = PixelSpriteRenderer.HasCustomFrames(_snapshot.Species, animation);
+        CurrentSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, animation, _frameIndex, _lcdPixelColor, _lcdMutedColor);
+    }
+
+    private void ShowCompactFrame(PetAnimationState animation, int frameIndex)
+    {
+        _shownCompactAnimation = animation;
+        if (HasDirectionalProps(animation))
+        {
+            CompactFacingScaleX = 1.0;
+        }
+
+        IsCustomCompactSprite = PixelSpriteRenderer.HasCustomFrames(_snapshot.Species, animation);
+        CompactSprite = PixelSpriteRenderer.GetFrame(
+            _snapshot.Species,
+            animation,
+            frameIndex,
+            _compactPixelColor,
+            _compactMutedColor,
+            compact: true);
+    }
+
+    /// <summary>A mirrored Z or music note reads wrong, so these animations always face right.</summary>
+    private static bool HasDirectionalProps(PetAnimationState animation) =>
+        animation is PetAnimationState.Sleep or PetAnimationState.Dance;
+
+    /// <summary>Built-in frames already draw their own food, bubbles, Zs and hearts.</summary>
+    private bool IsDrawnBySprite(PetParticleKind kind) => !IsCustomStageSprite && kind switch
+    {
+        PetParticleKind.FoodCrumb or PetParticleKind.Bubble or PetParticleKind.SleepZzz or PetParticleKind.MusicNote => true,
+        PetParticleKind.Heart => _loveTicks > 0,
+        _ => false
+    };
 
     private static Brush TryThemeBrush(Application? app, string key, Color fallback)
     {
@@ -632,9 +691,14 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
     private void SpawnParticles(PetParticleKind kind, int count)
     {
+        if (IsDrawnBySprite(kind))
+        {
+            return;
+        }
+
         var sprite = PixelSpriteRenderer.GetParticleSprite(kind, _lcdPixelColor, _lcdMutedColor);
-        var centerX = _petX + 20.0;
-        var baseY = _petY + 4.0;
+        var centerX = _petX + 40.0;
+        var baseY = StageBaseY + 28.0;
 
         for (var i = 0; i < count; i++)
         {
@@ -686,6 +750,11 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
     private PetAnimationState GetEffectiveStageAnimation()
     {
+        if (_loveTicks > 0)
+        {
+            return PetAnimationState.Love;
+        }
+
         if (_snapshot.AnimationState == PetAnimationState.Idle && _isPatrolWalking)
         {
             return PetAnimationState.Walk;
@@ -694,11 +763,14 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
         return _snapshot.AnimationState;
     }
 
+    private bool IsCompactPetCentered => _compactPetX == CompactCenterX;
+
     private PetAnimationState GetEffectiveCompactAnimation()
     {
         if (_snapshot.IsSleeping)
         {
-            return PetAnimationState.Sleep;
+            // The compact pet walks to the middle of the island before it lies down.
+            return IsCompactPetCentered ? PetAnimationState.Sleep : PetAnimationState.Walk;
         }
 
         if (_isCompactWalking)
@@ -717,14 +789,25 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
             return;
         }
 
+        StepStageTick();
+    }
+
+    public void StepStageTick()
+    {
         _animTick++;
+        if (_loveTicks > 0)
+        {
+            _loveTicks--;
+        }
+
         UpdatePatrol();
 
         var effectiveAnim = GetEffectiveStageAnimation();
         var stepDivider = effectiveAnim switch
         {
-            PetAnimationState.Dance => 1,
             PetAnimationState.Play => 1,
+            PetAnimationState.Dance => 2,
+            PetAnimationState.Love => 2,
             PetAnimationState.Walk => 2,
             PetAnimationState.Eat => 2,
             PetAnimationState.Wash => 2,
@@ -733,38 +816,26 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
             _ => 4
         };
 
-        if (_animTick % stepDivider == 0)
+        if (effectiveAnim != _shownStageAnimation)
+        {
+            _animTick = 0;
+            _frameIndex = 0;
+            ShowStageFrame(effectiveAnim);
+        }
+        else if (_animTick % stepDivider == 0)
         {
             _frameIndex++;
-            CurrentSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, effectiveAnim, _frameIndex, _lcdPixelColor, _lcdMutedColor);
-            CompactSprite = PixelSpriteRenderer.GetFrame(_snapshot.Species, GetEffectiveCompactAnimation(), _frameIndex, _compactPixelColor, _compactMutedColor);
+            ShowStageFrame(effectiveAnim);
+            if (!_snapshot.IsSleeping)
+            {
+                ShowCompactFrame(GetEffectiveCompactAnimation(), _frameIndex);
+            }
         }
 
-        if (_petBounceTicks > 0)
+        // Another monitor may still show the compact pet; let it finish its walk to the middle.
+        if (_isCompactActive && _snapshot.IsSleeping)
         {
-            PetY = StageBaseY - (_petBounceTicks % 2 == 0 ? 8.0 : 3.0);
-            _petBounceTicks--;
-        }
-        else if (effectiveAnim == PetAnimationState.Play)
-        {
-            PetY = StageBaseY - ((_animTick % 4) switch { 1 => 9.0, 2 => 12.0, 3 => 5.0, _ => 0.0 });
-        }
-        else if (effectiveAnim == PetAnimationState.Dance)
-        {
-            PetY = StageBaseY - ((_animTick % 2 == 0) ? 4.0 : 0.0);
-        }
-        else
-        {
-            PetY = StageBaseY;
-        }
-
-        if (effectiveAnim == PetAnimationState.Dance && _animTick % 7 == 0)
-        {
-            SpawnParticles(PetParticleKind.MusicNote, 1);
-        }
-        else if (effectiveAnim == PetAnimationState.Sleep && _animTick % 11 == 0)
-        {
-            SpawnParticles(PetParticleKind.SleepZzz, 1);
+            StepCompactTick();
         }
 
         UpdateParticles();
@@ -787,7 +858,12 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
         if (_snapshot.IsSleeping)
         {
-            _isCompactWalking = false;
+            _compactTargetX = CompactCenterX;
+            _isCompactWalking = !IsCompactPetCentered;
+            if (_isCompactWalking)
+            {
+                StepCompactWalk();
+            }
         }
         else
         {
@@ -797,22 +873,40 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
         var effectiveAnim = GetEffectiveCompactAnimation();
         var stepDivider = effectiveAnim switch
         {
-            PetAnimationState.Walk => 2,
-            PetAnimationState.Dance => 1,
-            PetAnimationState.Play => 1,
-            PetAnimationState.Sleep => 4,
-            _ => 4
+            PetAnimationState.Sleep => 5,
+            PetAnimationState.Idle => 4,
+            PetAnimationState.Dirty => 4,
+            _ => 2
         };
 
-        if (_compactAnimTick % stepDivider == 0)
+        if (effectiveAnim != _shownCompactAnimation)
+        {
+            _compactAnimTick = 0;
+            _compactFrameIndex = 0;
+            ShowCompactFrame(effectiveAnim, 0);
+        }
+        else if (_compactAnimTick % stepDivider == 0)
         {
             _compactFrameIndex++;
-            CompactSprite = PixelSpriteRenderer.GetFrame(
-                _snapshot.Species,
-                effectiveAnim,
-                _compactFrameIndex,
-                _compactPixelColor,
-                _compactMutedColor);
+            ShowCompactFrame(effectiveAnim, _compactFrameIndex);
+        }
+    }
+
+    private void StepCompactWalk()
+    {
+        var delta = _compactTargetX - _compactPetX;
+        if (Math.Abs(delta) <= CompactWalkStep)
+        {
+            CompactPetX = _compactTargetX;
+            _isCompactWalking = false;
+            // 10..27 ticks @ 150ms = 1.5s..4.05s brief idle pause
+            _compactRestTicks = _rng.Next(10, 28);
+        }
+        else
+        {
+            var dir = Math.Sign(delta);
+            CompactFacingScaleX = dir >= 0 ? 1.0 : -1.0;
+            CompactPetX = Math.Clamp(_compactPetX + (dir * CompactWalkStep), CompactMinX, CompactMaxX);
         }
     }
 
@@ -826,20 +920,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
         if (_isCompactWalking)
         {
-            var delta = _compactTargetX - _compactPetX;
-            if (Math.Abs(delta) <= CompactWalkStep)
-            {
-                CompactPetX = _compactTargetX;
-                _isCompactWalking = false;
-                // 10..27 ticks @ 150ms = 1.5s..4.05s brief idle pause
-                _compactRestTicks = _rng.Next(10, 28);
-            }
-            else
-            {
-                var dir = Math.Sign(delta);
-                CompactFacingScaleX = dir >= 0 ? 1.0 : -1.0;
-                CompactPetX = Math.Clamp(_compactPetX + (dir * CompactWalkStep), CompactMinX, CompactMaxX);
-            }
+            StepCompactWalk();
         }
         else
         {
@@ -862,7 +943,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
 
     private void UpdatePatrol()
     {
-        if (_snapshot.AnimationState != PetAnimationState.Idle || _snapshot.IsMiniGameActive)
+        if (_snapshot.AnimationState != PetAnimationState.Idle || _snapshot.IsMiniGameActive || _loveTicks > 0)
         {
             _isPatrolWalking = false;
             return;
@@ -871,7 +952,7 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
         if (_isPatrolWalking)
         {
             var delta = _patrolTargetX - _petX;
-            const double step = 3.0;
+            const double step = StagePixel;
             if (Math.Abs(delta) <= step)
             {
                 PetX = _patrolTargetX;
@@ -890,7 +971,8 @@ public sealed class VirtualPetViewModel : ObservableObject, IDisposable
             _patrolRestTicks--;
             if (_patrolRestTicks <= 0)
             {
-                _patrolTargetX = StageMinX + (_rng.NextDouble() * (StageMaxX - StageMinX));
+                var target = StageMinX + (_rng.NextDouble() * (StageMaxX - StageMinX));
+                _patrolTargetX = Math.Round(target / StagePixel) * StagePixel;
                 if (Math.Abs(_patrolTargetX - _petX) > 14.0)
                 {
                     _isPatrolWalking = true;

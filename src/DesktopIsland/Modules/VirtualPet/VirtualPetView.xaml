@@ -264,10 +264,10 @@
                                        SnapsToDevicePixels="True"
                                        Visibility="{Binding IsDirty, Converter={StaticResource BoolToVis}}" />
 
-                                <!-- Clickable 1-Bit Tamagotchi Pet (16x16 -> 64x64 NearestNeighbor) -->
+                                <!-- Clickable 1-Bit Tamagotchi Pet (24x24 -> 96x96 NearestNeighbor) -->
                                 <Button Focusable="False"
-                                        Width="64"
-                                        Height="64"
+                                        Width="96"
+                                        Height="96"
                                         Padding="0"
                                         Background="Transparent"
                                         BorderThickness="0"
@@ -279,12 +279,23 @@
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
                                             <Image Source="{Binding CurrentSprite}"
-                                                   Width="64"
-                                                   Height="64"
+                                                   VerticalAlignment="Bottom"
                                                    Stretch="Uniform"
                                                    RenderOptions.BitmapScalingMode="NearestNeighbor"
                                                    SnapsToDevicePixels="True"
                                                    RenderTransformOrigin="0.5,0.5">
+                                                <Image.Style>
+                                                    <Style TargetType="Image">
+                                                        <Setter Property="Width" Value="96" />
+                                                        <Setter Property="Height" Value="96" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsCustomStageSprite}" Value="True">
+                                                                <Setter Property="Width" Value="64" />
+                                                                <Setter Property="Height" Value="64" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Image.Style>
                                                 <Image.RenderTransform>
                                                     <ScaleTransform ScaleX="{Binding FacingScaleX}" ScaleY="1" />
                                                 </Image.RenderTransform>
