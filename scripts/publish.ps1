@@ -1,15 +1,15 @@
 <#
 .SYNOPSIS
-    DesktopIsland v1.0.0 tek dosya (win-x64) Release derleme ve paketleme betigi.
+    DesktopIsland v1.1.0 tek dosya (win-x64) Release derleme ve paketleme betigi.
 .PARAMETER SelfContained
     Belirtilirse .NET 8 calisma zamanini tek .exe icine gomer (SelfContained=true).
 .PARAMETER Version
-    Cikti klasoru surum etiketi (varsayilan: 1.0.0).
+    Cikti klasoru surum etiketi (varsayilan: 1.1.0).
 #>
 [CmdletBinding()]
 param(
     [switch]$SelfContained,
-    [string]$Version = "1.0.0"
+    [string]$Version = "1.1.0"
 )
 
 Set-StrictMode -Version Latest

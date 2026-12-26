@@ -1,4 +1,4 @@
-# >_ DesktopIsland (v1.0.0)
+# >_ DesktopIsland (v1.1.0)
 
 **DesktopIsland**, Windows 10/11 için .NET 8 (WPF) ile geliştirilmiş, **retro-modern TUI** estetiğine sahip, odak çalmayan (`WS_EX_NOACTIVATE`) ve düşük kaynak tüketimli masaüstü üst kenar adasıdır.
 
@@ -51,7 +51,7 @@ Google Takvim modülü varsayılan olarak gizli anahtar olmadan gelir; etkinleş
 2. **APIs & Services → Credentials → Create Credentials → OAuth client ID** adımlarından **Desktop app** türünde istemci oluşturun.
 3. `src/DesktopIsland/oauth.config.example.json` dosyasını `oauth.config.json` adıyla kopyalayın:
    - Geliştirme ortamında: `src/DesktopIsland/oauth.config.json`
-   - Tek dosya yayınında: `DesktopIsland.exe` ile aynı klasöre (`dist/DesktopIsland-v1.0.0/oauth.config.json`)
+   - Tek dosya yayınında: `DesktopIsland.exe` ile aynı klasöre (`dist/DesktopIsland-v1.1.0/oauth.config.json`)
 4. Dosyaya kendi bilgilerinizi girin:
 
 ```json
@@ -92,7 +92,7 @@ dotnet run --project src/DesktopIsland
 
 ### Tek Dosya (`win-x64`) Paketleme
 
-`scripts/publish.ps1` betiği `WinX64SingleFile.pubxml` profilini kullanarak temiz bir `dist/DesktopIsland-v1.0.0/` klasörü oluşturur (yerel `src/DesktopIsland/oauth.config.json` varsa otomatik olarak yanına kopyalar):
+`scripts/publish.ps1` betiği `WinX64SingleFile.pubxml` profilini kullanarak temiz bir `dist/DesktopIsland-v1.1.0/` klasörü oluşturur (yerel `src/DesktopIsland/oauth.config.json` varsa otomatik olarak yanına kopyalar):
 
 ```powershell
 # Varsayılan: Framework-Dependent (.NET 8 Desktop Runtime gerektirir, küçük boyut)
@@ -105,7 +105,7 @@ dotnet run --project src/DesktopIsland
 Çıktı klasörü:
 
 ```text
-dist/DesktopIsland-v1.0.0/
+dist/DesktopIsland-v1.1.0/
 ├── DesktopIsland.exe
 └── oauth.config.json          # (Yerel dosya mevcutsa otomatik kopyalanır)
 ```
