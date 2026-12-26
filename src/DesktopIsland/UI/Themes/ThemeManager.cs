@@ -1,52 +1,35 @@
 using System.Windows;
+using DesktopIsland.Core;
+using DesktopIsland.Services;
 
 namespace DesktopIsland.UI.Themes;
 
+/// <summary>
+/// Compatibility facade over ThemeService so existing callers and VirtualPetViewModel
+/// stay synchronized with all 13 built-in palettes, custom hex colors, and live opacity.
+/// </summary>
 public static class ThemeManager
 {
-    public const string DefaultTheme = "Dark";
+    public const string DefaultTheme = ThemeService.DefaultThemeId;
 
-    public static readonly IReadOnlyList<string> AvailableThemes = new[]
+    static ThemeManager()
     {
-        "Dark",
-        "Monokai",
-        "Catppuccin"
-    };
-
-    private static readonly Dictionary<string, Uri> ThemeUris = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Dark"] = new Uri("UI/Themes/Dark.xaml", UriKind.Relative),
-        ["Monokai"] = new Uri("UI/Themes/Monokai.xaml", UriKind.Relative),
-        ["Catppuccin"] = new Uri("UI/Themes/Catppuccin.xaml", UriKind.Relative)
-    };
-
-    public static string NormalizeThemeName(string? themeName)
-    {
-        if (string.IsNullOrWhiteSpace(themeName))
-        {
-            return DefaultTheme;
-        }
-
-        return AvailableThemes.FirstOrDefault(
-            t => string.Equals(t, themeName, StringComparison.OrdinalIgnoreCase))
-            ?? DefaultTheme;
+        ThemeService.ThemeChanged += id => ThemeChanged?.Invoke(id);
     }
 
-    public static string CurrentTheme { get; private set; } = DefaultTheme;
+    public static string CurrentTheme => ThemeService.CurrentThemeId;
 
     public static event Action<string>? ThemeChanged;
 
+    public static string NormalizeThemeName(string? themeName) => ThemeService.NormalizeThemeId(themeName);
+
     public static void ApplyTheme(Application app, string? themeName)
     {
-        var normalized = NormalizeThemeName(themeName);
-        var uri = ThemeUris[normalized];
-        var nextDictionary = new ResourceDictionary { Source = uri };
+        ThemeService.ApplyTheme(app, new AppSettings(Theme: ThemeService.NormalizeThemeId(themeName)));
+    }
 
-        var merged = app.Resources.MergedDictionaries;
-        merged.Clear();
-        merged.Add(nextDictionary);
-
-        CurrentTheme = normalized;
-        ThemeChanged?.Invoke(normalized);
+    public static void ApplyTheme(Application app, AppSettings settings)
+    {
+        ThemeService.ApplyTheme(app, settings);
     }
 }

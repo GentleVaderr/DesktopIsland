@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using DesktopIsland.Core;
 using DesktopIsland.Services;
-using DesktopIsland.UI.Themes;
 
 namespace DesktopIsland.UI;
 
@@ -12,7 +12,9 @@ public partial class SettingsWindow : Window
     private readonly GoogleCalendarService _calendarService;
     private readonly VirtualPetService _virtualPetService;
     private readonly Action<AppSettings> _onSettingsChanged;
-    private AppSettings _currentSettings;
+    private AppSettings _currentSettings = new AppSettings().Normalized();
+    private IReadOnlyList<ThemePalette> _palettes = Array.Empty<ThemePalette>();
+    private bool _isInitializing = true;
     private bool _isUpdatingUi;
 
     public SettingsWindow(
@@ -22,42 +24,51 @@ public partial class SettingsWindow : Window
         AppSettings initialSettings,
         Action<AppSettings> onSettingsChanged)
     {
-        InitializeComponent();
-
         _monitorService = monitorService;
         _calendarService = calendarService;
         _virtualPetService = virtualPetService;
-        _currentSettings = initialSettings;
+        _currentSettings = initialSettings.Normalized();
         _onSettingsChanged = onSettingsChanged;
 
-        _monitorService.MonitorsChanged += OnMonitorsChanged;
-        _calendarService.StateChanged += OnCalendarStateChanged;
-        _virtualPetService.StateChanged += OnPetStateChanged;
-        Closed += OnWindowClosed;
+        try
+        {
+            InitializeComponent();
 
-        PopulateMonitors();
-        RefreshState(initialSettings);
-        RefreshCalendarUi();
-        RefreshPetSpeciesUi(_virtualPetService.CurrentSnapshot.Species);
+            _monitorService.MonitorsChanged += OnMonitorsChanged;
+            _calendarService.StateChanged += OnCalendarStateChanged;
+            _virtualPetService.StateChanged += OnPetStateChanged;
+            Closed += OnWindowClosed;
+
+            PopulateMonitors();
+            RefreshState(_currentSettings);
+            RefreshCalendarUi();
+            RefreshPetSpeciesUi(_virtualPetService.CurrentSnapshot.Species);
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
     }
 
     public void RefreshState(AppSettings settings)
     {
+        var normalized = settings.Normalized();
         _isUpdatingUi = true;
         try
         {
-            _currentSettings = settings;
-            ShowOnAllMonitorsCheckBox.IsChecked = settings.ShowOnAllMonitors;
-            MonitorComboBox.IsEnabled = !settings.ShowOnAllMonitors;
-            VisibleCheckBox.IsChecked = settings.IsVisible;
-            ShowPetInCompactCheckBox.IsChecked = settings.ShowPetInCompactIsland;
+            _currentSettings = normalized;
+            ShowOnAllMonitorsCheckBox.IsChecked = normalized.ShowOnAllMonitors;
+            MonitorComboBox.IsEnabled = !normalized.ShowOnAllMonitors;
+            VisibleCheckBox.IsChecked = normalized.IsVisible;
+            ShowPetInCompactCheckBox.IsChecked = normalized.ShowPetInCompactIsland;
 
-            SelectMonitorInCombo(settings.TargetMonitorDeviceName);
+            SelectMonitorInCombo(normalized.TargetMonitorDeviceName);
+            PopulateThemes(normalized);
+            RefreshCustomColorInputs(normalized.CustomColors!);
 
-            var theme = ThemeManager.NormalizeThemeName(settings.Theme);
-            DarkThemeRadio.IsChecked = string.Equals(theme, "Dark", StringComparison.OrdinalIgnoreCase);
-            MonokaiThemeRadio.IsChecked = string.Equals(theme, "Monokai", StringComparison.OrdinalIgnoreCase);
-            CatppuccinThemeRadio.IsChecked = string.Equals(theme, "Catppuccin", StringComparison.OrdinalIgnoreCase);
+            var opacityPercent = (int)Math.Round(normalized.BackgroundOpacity * 100.0);
+            OpacitySlider.Value = Math.Clamp(opacityPercent, 20, 100);
+            OpacityValueText.Text = $"Opaklık: %{opacityPercent}";
         }
         finally
         {
@@ -65,6 +76,41 @@ public partial class SettingsWindow : Window
         }
 
         RefreshPetSpeciesUi(_virtualPetService.CurrentSnapshot.Species);
+    }
+
+    private void PopulateThemes(AppSettings settings)
+    {
+        var themeId = ThemeService.NormalizeThemeId(settings.Theme);
+        _palettes = ThemeService.GetAllPalettes(settings.CustomColors);
+        ThemeComboBox.ItemsSource = _palettes;
+        ThemeComboBox.SelectedItem = _palettes.FirstOrDefault(
+            p => string.Equals(p.Id, themeId, StringComparison.OrdinalIgnoreCase))
+            ?? _palettes[0];
+
+        CustomPalettePanel.Visibility = string.Equals(themeId, ThemeService.CustomThemeId, StringComparison.OrdinalIgnoreCase)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void RefreshCustomColorInputs(CustomThemeColors custom)
+    {
+        SyncHexField(CustomBgBox, CustomBgSwatch, custom.Background);
+        SyncHexField(CustomSurfaceBox, CustomSurfaceSwatch, custom.Surface);
+        SyncHexField(CustomBorderBox, CustomBorderSwatch, custom.Border);
+        SyncHexField(CustomAccentBox, CustomAccentSwatch, custom.Accent);
+        SyncHexField(CustomSecondaryBox, CustomSecondarySwatch, custom.SecondaryAccent);
+        SyncHexField(CustomTextBox, CustomTextSwatch, custom.TextPrimary);
+    }
+
+    private void SyncHexField(TextBox box, Button swatch, string hex)
+    {
+        if (!box.IsKeyboardFocused)
+        {
+            box.Text = hex;
+            box.ClearValue(Border.BorderBrushProperty);
+        }
+
+        swatch.Background = ThemeService.CreateFrozenBrush(hex, Color.FromRgb(24, 24, 37));
     }
 
     private void RefreshPetSpeciesUi(PetSpecies species)
@@ -123,6 +169,11 @@ public partial class SettingsWindow : Window
 
     private async void OnCalendarActionClicked(object sender, RoutedEventArgs e)
     {
+        if (_isInitializing || !IsInitialized || CalendarActionButton is null || _calendarService is null)
+        {
+            return;
+        }
+
         CalendarActionButton.IsEnabled = false;
         try
         {
@@ -143,6 +194,11 @@ public partial class SettingsWindow : Window
 
     private void OnCalendarCancelClicked(object sender, RoutedEventArgs e)
     {
+        if (_isInitializing || !IsInitialized || _calendarService is null)
+        {
+            return;
+        }
+
         _calendarService.CancelConnect();
     }
 
@@ -184,7 +240,7 @@ public partial class SettingsWindow : Window
 
     private void OnMonitorSettingsChanged(object sender, RoutedEventArgs e)
     {
-        if (_isUpdatingUi)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || ShowOnAllMonitorsCheckBox is null || MonitorComboBox is null)
         {
             return;
         }
@@ -196,7 +252,7 @@ public partial class SettingsWindow : Window
 
     private void OnMonitorSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isUpdatingUi || MonitorComboBox.SelectedItem is not MonitorInfo selected)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || MonitorComboBox?.SelectedItem is not MonitorInfo selected)
         {
             return;
         }
@@ -204,26 +260,154 @@ public partial class SettingsWindow : Window
         EmitUpdate(_currentSettings with { TargetMonitorDeviceName = selected.DeviceName });
     }
 
-    private void OnThemeRadioChecked(object sender, RoutedEventArgs e)
+    private void OnThemeSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isUpdatingUi)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || ThemeComboBox?.SelectedItem is not ThemePalette selected)
         {
             return;
         }
 
-        var theme = sender switch
+        if (CustomPalettePanel is not null)
         {
-            _ when ReferenceEquals(sender, MonokaiThemeRadio) => "Monokai",
-            _ when ReferenceEquals(sender, CatppuccinThemeRadio) => "Catppuccin",
-            _ => "Dark"
+            CustomPalettePanel.Visibility = selected.IsCustom ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        EmitUpdate(_currentSettings with { Theme = selected.Id });
+    }
+
+    private void OnCustomHexChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || sender is not TextBox box || box.Tag is not string field)
+        {
+            return;
+        }
+
+        if (!ThemeService.TryNormalizeHex(box.Text, out var hex))
+        {
+            box.BorderBrush = TryFindResource("IslandDangerBrush") as Brush ?? Brushes.IndianRed;
+            return;
+        }
+
+        box.ClearValue(Border.BorderBrushProperty);
+        ApplyCustomColorField(field, hex);
+    }
+
+    private void OnCustomSwatchClicked(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing || !IsInitialized || sender is not Button btn || btn.Tag is not string field)
+        {
+            return;
+        }
+
+        var currentHex = GetCustomColorField(field);
+        var currentColor = ThemeService.ParseColorOrFallback(currentHex, Color.FromRgb(24, 24, 37));
+
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,
+            Color = System.Drawing.Color.FromArgb(currentColor.R, currentColor.G, currentColor.B)
         };
 
-        EmitUpdate(_currentSettings with { Theme = theme });
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+        {
+            return;
+        }
+
+        var picked = Color.FromRgb(dialog.Color.R, dialog.Color.G, dialog.Color.B);
+        var hex = ThemeService.ToHex(picked);
+
+        _isUpdatingUi = true;
+        try
+        {
+            var box = GetCustomHexBox(field);
+            if (box is not null)
+            {
+                box.Text = hex;
+                box.ClearValue(Border.BorderBrushProperty);
+            }
+        }
+        finally
+        {
+            _isUpdatingUi = false;
+        }
+
+        ApplyCustomColorField(field, hex);
+    }
+
+    private string GetCustomColorField(string field)
+    {
+        var c = _currentSettings.CustomColors ?? new CustomThemeColors();
+        return field switch
+        {
+            "Background" => c.Background,
+            "Surface" => c.Surface,
+            "Border" => c.Border,
+            "Accent" => c.Accent,
+            "SecondaryAccent" => c.SecondaryAccent,
+            "TextPrimary" => c.TextPrimary,
+            _ => c.Background
+        };
+    }
+
+    private TextBox? GetCustomHexBox(string field) => field switch
+    {
+        "Background" => CustomBgBox,
+        "Surface" => CustomSurfaceBox,
+        "Border" => CustomBorderBox,
+        "Accent" => CustomAccentBox,
+        "SecondaryAccent" => CustomSecondaryBox,
+        "TextPrimary" => CustomTextBox,
+        _ => null
+    };
+
+    private void ApplyCustomColorField(string field, string normalizedHex)
+    {
+        var current = _currentSettings.CustomColors ?? new CustomThemeColors();
+        var updated = field switch
+        {
+            "Background" => current with { Background = normalizedHex },
+            "Surface" => current with { Surface = normalizedHex },
+            "Border" => current with { Border = normalizedHex },
+            "Accent" => current with { Accent = normalizedHex },
+            "SecondaryAccent" => current with { SecondaryAccent = normalizedHex },
+            "TextPrimary" => current with { TextPrimary = normalizedHex },
+            _ => current
+        };
+
+        if (updated == current)
+        {
+            return;
+        }
+
+        EmitUpdate(_currentSettings with
+        {
+            Theme = ThemeService.CustomThemeId,
+            CustomColors = updated
+        });
+    }
+
+    private void OnOpacitySliderValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || OpacityValueText is null || _currentSettings is null)
+        {
+            return;
+        }
+
+        var percent = (int)Math.Round(Math.Clamp(e.NewValue, 20, 100));
+        OpacityValueText.Text = $"Opaklık: %{percent}";
+        var nextOpacity = Math.Round(percent / 100.0, 2);
+
+        if (Math.Abs(_currentSettings.BackgroundOpacity - nextOpacity) < 0.001)
+        {
+            return;
+        }
+
+        EmitUpdate(_currentSettings with { BackgroundOpacity = nextOpacity });
     }
 
     private void OnVisibilityChanged(object sender, RoutedEventArgs e)
     {
-        if (_isUpdatingUi)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || VisibleCheckBox is null || _currentSettings is null)
         {
             return;
         }
@@ -233,7 +417,7 @@ public partial class SettingsWindow : Window
 
     private void OnCompactPetChanged(object sender, RoutedEventArgs e)
     {
-        if (_isUpdatingUi)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || ShowPetInCompactCheckBox is null || _currentSettings is null)
         {
             return;
         }
@@ -243,7 +427,7 @@ public partial class SettingsWindow : Window
 
     private void OnPetSpeciesRadioChecked(object sender, RoutedEventArgs e)
     {
-        if (_isUpdatingUi)
+        if (_isInitializing || !IsInitialized || _isUpdatingUi || _virtualPetService is null)
         {
             return;
         }
@@ -263,8 +447,13 @@ public partial class SettingsWindow : Window
 
     private void EmitUpdate(AppSettings updated)
     {
-        _currentSettings = updated;
-        _onSettingsChanged(updated);
+        if (_isInitializing || _onSettingsChanged is null)
+        {
+            return;
+        }
+
+        _currentSettings = updated.Normalized();
+        _onSettingsChanged(_currentSettings);
     }
 
     private void OnCloseClicked(object sender, RoutedEventArgs e)
