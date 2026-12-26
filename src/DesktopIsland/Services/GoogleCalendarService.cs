@@ -232,6 +232,7 @@ public sealed class GoogleCalendarService : IDisposable
     public string StatusMessage => _statusMessage;
     public string? ConnectedAccount => _connectedAccount;
     public bool IsConfigured => _oauthConfig is { IsValid: true };
+    public bool HasStoredSession => IsConfigured && _dataStore.HasStoredTokens();
     public bool IsConnecting => _state == CalendarConnectionState.Connecting;
     public bool IsConnected => _state == CalendarConnectionState.Connected && _calendarService is not null;
 
@@ -242,7 +243,7 @@ public sealed class GoogleCalendarService : IDisposable
     /// </summary>
     public async Task<bool> TryRestoreSessionAsync(CancellationToken cancellationToken = default)
     {
-        if (_disposed || !IsConfigured || !_dataStore.HasStoredTokens())
+        if (_disposed || IsConnected || IsConnecting || !HasStoredSession)
         {
             return false;
         }

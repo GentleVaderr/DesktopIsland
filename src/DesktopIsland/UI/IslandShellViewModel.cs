@@ -47,6 +47,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         NotesService notesService,
         PomodoroService pomodoroService,
         GoogleCalendarService calendarService,
+        LocalCalendarService localCalendarService,
         VirtualPetService virtualPetService,
         NotificationService notificationService,
         Dispatcher dispatcher)
@@ -57,7 +58,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         Clipboard = new ClipboardViewModel(clipboardService, fileShelfService, dispatcher);
         Notes = new NotesViewModel(notesService, dispatcher);
         Pomodoro = new PomodoroViewModel(pomodoroService, dispatcher);
-        Calendar = new CalendarViewModel(calendarService, dispatcher);
+        Calendar = new CalendarViewModel(calendarService, localCalendarService, dispatcher);
         VirtualPet = new VirtualPetViewModel(virtualPetService, dispatcher);
         Notifications = new NotificationsViewModel(notificationService, () => new DispatcherDebounceTimer(dispatcher));
 

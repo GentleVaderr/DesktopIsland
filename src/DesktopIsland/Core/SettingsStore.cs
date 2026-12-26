@@ -17,7 +17,9 @@ public sealed record AppSettings(
     double BackgroundOpacity = ThemeService.DefaultOpacity,
     CustomThemeColors? CustomColors = null,
     bool NotificationsEnabled = false,
-    bool NotificationSoundEnabled = true)
+    bool NotificationSoundEnabled = true,
+    bool TuckOnMaximized = true,
+    bool? UseGoogleCalendar = null)
 {
     public AppSettings Normalized() => this with
     {

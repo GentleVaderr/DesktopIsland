@@ -1,6 +1,7 @@
 using System.IO;
 using DesktopIsland.Core;
 using DesktopIsland.Modules;
+using DesktopIsland.Modules.Calendar;
 using DesktopIsland.Modules.Clipboard;
 using DesktopIsland.Modules.HardwareHud;
 using DesktopIsland.Modules.Notifications;
@@ -1827,6 +1828,106 @@ Run("PixelIconFactory: crops padding, separates symbol from tile, ignores empty 
     var empty = System.Windows.Media.Imaging.BitmapSource.Create(
         8, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, new byte[8 * 8 * 4], 8 * 4);
     AssertTrue(PixelIconFactory.Create(empty) is null, "Falls back to the letter");
+});
+
+Run("FullscreenDetector: maximized windows tuck the island only when enabled", () =>
+{
+    var mon1 = new MonitorInfo("M1", "M1", new PixelRect(0, 0, 1920, 1080), new PixelRect(0, 0, 1920, 1040), 96, 96, true);
+    var mon2 = new MonitorInfo("M2", "M2", new PixelRect(1920, 0, 3840, 1080), new PixelRect(1920, 0, 3840, 1040), 96, 96, false);
+    var maximized = new ForegroundWindowSnapshot(
+        (nint)5, 42, "Chrome_WidgetWin_1", new PixelRect(0, 0, 1920, 1040), true, false, false, false,
+        MonitorDeviceName: "M1", MonitorBoundsPx: mon1.BoundsPx, MonitorHandle: (nint)11, IsMaximized: true);
+    var normal = maximized with { IsMaximized = false };
+
+    AssertEqual((nint)0, FullscreenDetector.GetFullscreenMonitorHandle(maximized, 1), "Off by default for other callers");
+    AssertEqual((nint)11, FullscreenDetector.GetFullscreenMonitorHandle(maximized, 1, includeMaximized: true));
+    AssertEqual((nint)0, FullscreenDetector.GetFullscreenMonitorHandle(normal, 1, includeMaximized: true), "Large but not maximized");
+    AssertEqual((nint)0, FullscreenDetector.GetFullscreenMonitorHandle(maximized, 42, includeMaximized: true), "Own windows never tuck");
+    AssertTrue(FullscreenDetector.IsFullscreenOnMonitor(maximized, mon1, 1, includeMaximized: true), "Its own monitor");
+    AssertTrue(!FullscreenDetector.IsFullscreenOnMonitor(maximized, mon2, 1, includeMaximized: true), "Other monitors stay");
+});
+
+Run("LocalCalendarService: add, order, persist, remove, validation, unreadable file kept", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "DesktopIslandCal_" + Guid.NewGuid().ToString("N"));
+    var file = Path.Combine(root, "calendar.json");
+    try
+    {
+        var day = new DateOnly(2027, 1, 5);
+        var calendar = new LocalCalendarService(file);
+        calendar.Add("  Öğle  ", day, new TimeOnly(12, 0), new TimeOnly(13, 0));
+        calendar.Add("Sabah", day, new TimeOnly(9, 0), new TimeOnly(9, 30));
+        calendar.Add("Başka ay", day.AddMonths(2), new TimeOnly(9, 0), new TimeOnly(10, 0));
+
+        var reloaded = new LocalCalendarService(file);
+        var events = reloaded.GetEvents(day, day);
+        AssertEqual("Sabah,Öğle", string.Join(",", events.Select(x => x.Title)));
+        AssertEqual("09:00–09:30", events[0].TimeRangeText);
+        AssertTrue(events[0].OccursOnDate(day), "Occurs on its day");
+
+        AssertTrue(reloaded.Remove(events[0].Id), "Remove");
+        AssertTrue(!reloaded.Remove(events[0].Id), "Already removed");
+        AssertEqual(1, new LocalCalendarService(file).GetEvents(day, day).Count, "Removal persisted");
+
+        var rejected = false;
+        try
+        {
+            reloaded.Add("Ters", day, new TimeOnly(10, 0), new TimeOnly(9, 0));
+        }
+        catch (ArgumentException)
+        {
+            rejected = true;
+        }
+
+        AssertTrue(rejected, "End before start is rejected");
+
+        File.WriteAllText(file, "{ broken");
+        AssertEqual(0, new LocalCalendarService(file).GetEvents(day, day).Count);
+        AssertEqual("{ broken", File.ReadAllText(file + ".bak"), "Unreadable file is kept");
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+});
+
+Run("CalendarViewModel: works without any account, switches to Google and back without losing events", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "DesktopIslandCal_" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        using var google = new GoogleCalendarService(Path.Combine(root, "missing.json"), baseDataDirectory: root);
+        var local = new LocalCalendarService(Path.Combine(root, "calendar.json"));
+        using var vm = new CalendarViewModel(google, local, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        AssertTrue(vm.IsConnected && !vm.UsesGoogle && !vm.IsNotConnected, "Usable immediately");
+        AssertTrue(!google.HasStoredSession, "No session means local by default");
+
+        vm.ToggleQuickAddCommand.Execute(null);
+        vm.QuickAddTitle = "Deneme";
+        vm.QuickAddStart = "09:00";
+        vm.QuickAddEnd = "10:00";
+        vm.SubmitQuickAddCommand.Execute(null);
+        AssertTrue(!vm.IsQuickAddOpen, "Form closes after saving");
+        AssertEqual("Deneme", vm.SelectedDayEvents.Single().Title);
+        AssertTrue(vm.SelectedDayEvents[0].CanRemove, "Local events can be removed");
+        AssertTrue(vm.DayCells.Single(x => x.IsSelected).HasEvents, "Day is marked");
+
+        vm.NextMonthCommand.Execute(null);
+        vm.PreviousMonthCommand.Execute(null);
+        AssertTrue(vm.DayCells.Single(x => x.IsSelected).HasEvents, "Marker survives month changes");
+
+        vm.SetUseGoogle(true);
+        AssertTrue(vm.IsDisconnectedView && vm.SelectedDayEvents.Count == 0, "Google asks for sign-in");
+        vm.SetUseGoogle(false);
+        AssertEqual(1, vm.SelectedDayEvents.Count, "Local events are back");
+
+        vm.RemoveEventCommand.Execute(vm.SelectedDayEvents[0].Id);
+        AssertEqual(0, vm.SelectedDayEvents.Count, "Removed");
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");

@@ -127,7 +127,8 @@ public static class FullscreenDetector
             IsD3DFullscreenFallback: isD3DFullscreenFallback,
             MonitorHandle: fgMonitor,
             ProcessExecutableName: processExeName,
-            WindowTitle: windowTitle);
+            WindowTitle: windowTitle,
+            IsMaximized: NativeMethods.IsZoomed(fgHwnd));
     }
 
     public static nint GetMonitorHandleForWindow(nint hwnd)
@@ -137,18 +138,20 @@ public static class FullscreenDetector
 
     /// <summary>
     /// Returns the HMONITOR currently covered by a fullscreen foreground window, or IntPtr.Zero if none.
+    /// With <paramref name="includeMaximized"/> a maximized window beside a visible taskbar counts as well.
     /// </summary>
     public static nint GetFullscreenMonitorHandle(
         ForegroundWindowSnapshot? foreground,
         uint currentProcessId,
-        int tolerancePx = DefaultTolerancePx)
+        int tolerancePx = DefaultTolerancePx,
+        bool includeMaximized = false)
     {
         if (foreground is null || foreground.MonitorHandle == 0)
         {
             return 0;
         }
 
-        return IsFullscreenOnMonitorHandle(foreground, foreground.MonitorHandle, currentProcessId, tolerancePx)
+        return IsFullscreenOnMonitorHandle(foreground, foreground.MonitorHandle, currentProcessId, tolerancePx, includeMaximized)
             ? foreground.MonitorHandle
             : 0;
     }
@@ -175,7 +178,8 @@ public static class FullscreenDetector
         ForegroundWindowSnapshot? foreground,
         nint targetMonitorHandle,
         uint currentProcessId,
-        int tolerancePx = DefaultTolerancePx)
+        int tolerancePx = DefaultTolerancePx,
+        bool includeMaximized = false)
     {
         if (!IsEligibleForegroundCandidate(foreground, currentProcessId))
         {
@@ -198,14 +202,15 @@ public static class FullscreenDetector
             return true;
         }
 
-        return fg.IsD3DFullscreenFallback;
+        return fg.IsD3DFullscreenFallback || (includeMaximized && fg.IsMaximized);
     }
 
     public static bool IsFullscreenOnMonitor(
         ForegroundWindowSnapshot? foreground,
         MonitorInfo monitor,
         uint currentProcessId,
-        int tolerancePx = DefaultTolerancePx)
+        int tolerancePx = DefaultTolerancePx,
+        bool includeMaximized = false)
     {
         if (!IsEligibleForegroundCandidate(foreground, currentProcessId))
         {
@@ -231,7 +236,7 @@ public static class FullscreenDetector
             return true;
         }
 
-        return fg.IsD3DFullscreenFallback && hasResolvedMonitor && matchesTargetMonitor;
+        return hasResolvedMonitor && (fg.IsD3DFullscreenFallback || (includeMaximized && fg.IsMaximized));
     }
 
     public static bool IsExcludedShellWindow(ForegroundWindowSnapshot foreground)

@@ -7,11 +7,13 @@ using DesktopIsland.Services;
 
 namespace DesktopIsland.Modules.Calendar;
 
+/// <summary>Shows the local calendar, or Google Calendar when the user has chosen it in the settings.</summary>
 public sealed class CalendarViewModel : ObservableObject, IDisposable
 {
     private static readonly CultureInfo TurkishCulture = CultureInfo.GetCultureInfo("tr-TR");
 
     private readonly GoogleCalendarService _service;
+    private readonly LocalCalendarService _localCalendar;
     private readonly Dispatcher _dispatcher;
 
     private DateOnly _displayedMonth;
@@ -19,6 +21,7 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
     private IReadOnlyList<CalendarEventInfo> _monthEvents = Array.Empty<CalendarEventInfo>();
     private CalendarConnectionState _connectionState;
     private string _statusMessage;
+    private bool _useGoogle;
     private bool _isBusy;
     private bool _isQuickAddOpen;
     private string _quickAddTitle = string.Empty;
@@ -28,9 +31,10 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
     private string _quickAddFeedback = string.Empty;
     private bool _disposed;
 
-    public CalendarViewModel(GoogleCalendarService service, Dispatcher dispatcher)
+    public CalendarViewModel(GoogleCalendarService service, LocalCalendarService localCalendar, Dispatcher dispatcher)
     {
         _service = service;
+        _localCalendar = localCalendar;
         _dispatcher = dispatcher;
 
         var today = DateOnly.FromDateTime(DateTime.Today);
@@ -48,9 +52,11 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
         ToggleQuickAddCommand = new RelayCommand(ToggleQuickAdd, () => IsConnected);
         SubmitQuickAddCommand = new RelayCommand(() => _ = SubmitQuickAddAsync(), () => IsConnected && !IsBusy);
         CancelQuickAddCommand = new RelayCommand(() => IsQuickAddOpen = false);
+        RemoveEventCommand = new RelayCommand<string>(RemoveLocalEvent);
 
         _service.StateChanged += OnServiceStateChanged;
         RebuildMonthGrid();
+        _ = LoadMonthEventsAsync();
     }
 
     public ObservableCollection<CalendarDayCell> DayCells { get; } = new();
@@ -65,14 +71,18 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
     public RelayCommand ToggleQuickAddCommand { get; }
     public RelayCommand SubmitQuickAddCommand { get; }
     public ICommand CancelQuickAddCommand { get; }
+    public ICommand RemoveEventCommand { get; }
 
-    public bool IsConnected => _connectionState == CalendarConnectionState.Connected;
-    public bool IsConnecting => _connectionState == CalendarConnectionState.Connecting;
+    public bool UsesGoogle => _useGoogle;
+
+    /// <summary>The local calendar is always available; Google only while signed in.</summary>
+    public bool IsConnected => !_useGoogle || _connectionState == CalendarConnectionState.Connected;
+    public bool IsConnecting => _useGoogle && _connectionState == CalendarConnectionState.Connecting;
     public bool IsDisconnectedView => !IsConnected && !IsConnecting;
     public bool IsNotConnected => !IsConnected;
     public bool IsConfigured => _service.IsConfigured;
-    public string ConnectedAccountLabel => string.IsNullOrWhiteSpace(_service.ConnectedAccount)
-        ? "Bağlı"
+    public string ConnectedAccountLabel => !_useGoogle ? "Yerel takvim"
+        : string.IsNullOrWhiteSpace(_service.ConnectedAccount) ? "Bağlı"
         : _service.ConnectedAccount!;
 
     public bool IsBusy
@@ -153,12 +163,38 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
 
     public bool HasQuickAddFeedback => !string.IsNullOrEmpty(_quickAddFeedback);
 
-    public async Task InitializeAsync()
+    /// <summary>Switches between the two calendars. Neither one is changed or deleted by switching.</summary>
+    public void SetUseGoogle(bool useGoogle)
     {
-        if (_disposed)
+        if (_disposed || _useGoogle == useGoogle)
         {
             return;
         }
+
+        _useGoogle = useGoogle;
+        _connectionState = _service.State;
+        StatusMessage = _service.StatusMessage;
+        IsQuickAddOpen = false;
+        NotifySourceChanged();
+        ClearEvents();
+
+        if (useGoogle)
+        {
+            _ = RestoreGoogleSessionAsync();
+        }
+        else
+        {
+            _service.CancelConnect();
+        }
+
+        if (IsConnected)
+        {
+            _ = LoadMonthEventsAsync();
+        }
+    }
+
+    private async Task RestoreGoogleSessionAsync()
+    {
 
         try
         {
@@ -187,6 +223,14 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
             return;
         }
 
+        if (!_useGoogle)
+        {
+            var first = GetGridStartDate(_displayedMonth);
+            ShowEvents(_localCalendar.GetEvents(first, first.AddDays(41)));
+            return;
+        }
+
+        var month = _displayedMonth;
         IsBusy = true;
         try
         {
@@ -200,18 +244,60 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
                 new DateTimeOffset(startDt, zone.GetUtcOffset(startDt)),
                 new DateTimeOffset(endDt, zone.GetUtcOffset(endDt))).ConfigureAwait(true);
 
-            _monthEvents = events;
-            UpdateEventMarkers();
-            RebuildSelectedDayAgenda();
-            StatusMessage = $"{events.Count} etkinlik";
+            if (_useGoogle && month == _displayedMonth)
+            {
+                ShowEvents(events);
+            }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Senkronizasyon hatası: {ex.Message}";
+            if (_useGoogle)
+            {
+                StatusMessage = $"Senkronizasyon hatası: {ex.Message}";
+            }
         }
         finally
         {
             IsBusy = false;
+        }
+
+        // The user moved on while the request was running.
+        if (!_useGoogle || month != _displayedMonth)
+        {
+            await LoadMonthEventsAsync().ConfigureAwait(true);
+        }
+    }
+
+    private void ShowEvents(IReadOnlyList<CalendarEventInfo> events)
+    {
+        _monthEvents = events;
+        UpdateEventMarkers();
+        RebuildSelectedDayAgenda();
+        StatusMessage = $"{events.Count} etkinlik";
+    }
+
+    private void ClearEvents()
+    {
+        _monthEvents = Array.Empty<CalendarEventInfo>();
+        UpdateEventMarkers();
+        RebuildSelectedDayAgenda();
+    }
+
+    private void RemoveLocalEvent(string? id)
+    {
+        if (_useGoogle || id is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _localCalendar.Remove(id);
+            _ = LoadMonthEventsAsync();
+        }
+        catch (Exception)
+        {
+            StatusMessage = "Silinemedi";
         }
     }
 
@@ -325,7 +411,15 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
         QuickAddFeedback = "Kaydediliyor...";
         try
         {
-            await _service.QuickAddEventAsync(QuickAddTitle.Trim(), date, start, end).ConfigureAwait(true);
+            if (_useGoogle)
+            {
+                await _service.QuickAddEventAsync(QuickAddTitle.Trim(), date, start, end).ConfigureAwait(true);
+            }
+            else
+            {
+                _localCalendar.Add(QuickAddTitle, date, start, end);
+            }
+
             IsQuickAddOpen = false;
             _selectedDate = date;
             if (date.Year != _displayedMonth.Year || date.Month != _displayedMonth.Month)
@@ -386,7 +480,7 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
         SelectedDayEvents.Clear();
         foreach (var ev in _monthEvents.Where(e => e.OccursOnDate(_selectedDate)))
         {
-            SelectedDayEvents.Add(new CalendarAgendaItem(ev.Id, ev.Title, ev.TimeRangeText, ev.IsAllDay));
+            SelectedDayEvents.Add(new CalendarAgendaItem(ev.Id, ev.Title, ev.TimeRangeText, ev.IsAllDay, CanRemove: !_useGoogle));
         }
 
         OnPropertyChanged(nameof(HasSelectedDayEvents));
@@ -409,15 +503,13 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
         {
             var wasConnected = _connectionState == CalendarConnectionState.Connected;
             _connectionState = state;
-            StatusMessage = message;
+            if (!_useGoogle)
+            {
+                return;
+            }
 
-            OnPropertyChanged(nameof(IsConnected));
-            OnPropertyChanged(nameof(IsConnecting));
-            OnPropertyChanged(nameof(IsDisconnectedView));
-            OnPropertyChanged(nameof(IsNotConnected));
-            OnPropertyChanged(nameof(IsConfigured));
-            OnPropertyChanged(nameof(ConnectedAccountLabel));
-            RaiseCommandStates();
+            StatusMessage = message;
+            NotifySourceChanged();
 
             if (state == CalendarConnectionState.Connected && !wasConnected)
             {
@@ -426,9 +518,7 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
             else if (state != CalendarConnectionState.Connected && wasConnected)
             {
                 IsQuickAddOpen = false;
-                _monthEvents = Array.Empty<CalendarEventInfo>();
-                RebuildMonthGrid();
-                RebuildSelectedDayAgenda();
+                ClearEvents();
             }
         }
 
@@ -440,6 +530,18 @@ public sealed class CalendarViewModel : ObservableObject, IDisposable
         {
             Apply();
         }
+    }
+
+    private void NotifySourceChanged()
+    {
+        OnPropertyChanged(nameof(UsesGoogle));
+        OnPropertyChanged(nameof(IsConnected));
+        OnPropertyChanged(nameof(IsConnecting));
+        OnPropertyChanged(nameof(IsDisconnectedView));
+        OnPropertyChanged(nameof(IsNotConnected));
+        OnPropertyChanged(nameof(IsConfigured));
+        OnPropertyChanged(nameof(ConnectedAccountLabel));
+        RaiseCommandStates();
     }
 
     private void RaiseCommandStates()

@@ -58,6 +58,12 @@ public partial class App : Application
         _pomodoroService.ConfigChanged += OnPomodoroConfigChanged;
 
         _googleCalendarService = new GoogleCalendarService();
+
+        // Until the user decides, only somebody who already signed in keeps Google Calendar.
+        _settings = _settings with
+        {
+            UseGoogleCalendar = _settings.UseGoogleCalendar ?? _googleCalendarService.HasStoredSession
+        };
         _virtualPetService = new VirtualPetService(_mediaService, Dispatcher);
         _notificationService = new NotificationService(Dispatcher);
         if (!_settings.NotificationsEnabled)
@@ -75,6 +81,7 @@ public partial class App : Application
             _notesService,
             _pomodoroService,
             _googleCalendarService,
+            new LocalCalendarService(),
             _virtualPetService,
             _notificationService,
             Dispatcher);
@@ -88,11 +95,12 @@ public partial class App : Application
             Dispatcher);
 
         _windowManager.ApplySettings(_settings);
+        _fullscreenService.SetIncludeMaximized(_settings.TuckOnMaximized);
         _fullscreenService.Start();
         _mediaService.Start();
         _audioVisualizerService.Start();
         _audioControlService.Start();
-        _ = _shellViewModel.Calendar.InitializeAsync();
+        _shellViewModel.Calendar.SetUseGoogle(_settings.UseGoogleCalendar == true);
         ApplyNotificationSettings();
 
         _trayService = new TrayService();
@@ -205,6 +213,8 @@ public partial class App : Application
     {
         ThemeService.ApplyTheme(this, _settings);
         _shellViewModel?.SetShowPetInCompactIsland(_settings.ShowPetInCompactIsland);
+        _shellViewModel?.Calendar.SetUseGoogle(_settings.UseGoogleCalendar == true);
+        _fullscreenService?.SetIncludeMaximized(_settings.TuckOnMaximized);
         _windowManager?.ApplySettings(_settings);
         _trayService?.SetVisibleState(_settings.IsVisible);
         ApplyNotificationSettings();

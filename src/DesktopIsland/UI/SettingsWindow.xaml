@@ -544,14 +544,21 @@
                         CornerRadius="2"
                         Padding="12,13,12,10">
                     <StackPanel>
+                        <CheckBox x:Name="GoogleCalendarCheckBox"
+                                  Content="Google Takvim kullan"
+                                  FontSize="10.5"
+                                  Foreground="{DynamicResource IslandTextBrush}"
+                                  Checked="OnGoogleCalendarToggled"
+                                  Unchecked="OnGoogleCalendarToggled" />
                         <TextBlock x:Name="CalendarStatusText"
-                                   Text="Google Takvim bağlı değil"
                                    FontSize="10"
                                    Foreground="{DynamicResource IslandMutedTextBrush}"
                                    TextWrapping="Wrap"
-                                   Margin="0,0,0,8" />
+                                   Margin="0,5,0,0" />
 
-                        <StackPanel Orientation="Horizontal">
+                        <StackPanel x:Name="GoogleCalendarPanel"
+                                    Margin="0,8,0,0"
+                                    Orientation="Horizontal">
                             <Button x:Name="CalendarActionButton"
                                     Content="[ GOOGLE İLE BAĞLAN ]"
                                     Padding="10,5"
@@ -575,7 +582,7 @@
                         Margin="10,0,0,0"
                         Padding="4,0"
                         Background="{DynamicResource SettingsBackgroundBrush}">
-                    <TextBlock Text="[ GOOGLE TAKVİM ]"
+                    <TextBlock Text="[ TAKVİM ]"
                                FontSize="9.5"
                                FontWeight="Bold"
                                Foreground="{DynamicResource IslandAccentBrush}" />
@@ -723,6 +730,14 @@
                                   Foreground="{DynamicResource IslandTextBrush}"
                                   Checked="OnVisibilityChanged"
                                   Unchecked="OnVisibilityChanged" />
+
+                        <CheckBox x:Name="TuckOnMaximizedCheckBox"
+                                  Content="Büyütülmüş pencerelerde de kenara çekil"
+                                  FontSize="10.5"
+                                  Margin="0,7,0,0"
+                                  Foreground="{DynamicResource IslandTextBrush}"
+                                  Checked="OnTuckOnMaximizedChanged"
+                                  Unchecked="OnTuckOnMaximizedChanged" />
 
                         <CheckBox x:Name="StartWithWindowsCheckBox"
                                   Content="Windows ile başlat"

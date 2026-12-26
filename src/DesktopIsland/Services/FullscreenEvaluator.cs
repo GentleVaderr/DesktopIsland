@@ -14,7 +14,8 @@ public sealed record ForegroundWindowSnapshot(
     bool IsD3DFullscreenFallback = false,
     nint MonitorHandle = 0,
     string? ProcessExecutableName = null,
-    string? WindowTitle = null);
+    string? WindowTitle = null,
+    bool IsMaximized = false);
 
 public static class FullscreenEvaluator
 {

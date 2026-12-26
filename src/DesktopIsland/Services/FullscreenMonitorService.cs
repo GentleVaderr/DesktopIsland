@@ -21,6 +21,7 @@ public sealed class FullscreenMonitorService : IDisposable
     private nint _activeFullscreenMonitorHandle;
     private bool _started;
     private bool _fallbackPollingEnabled = true;
+    private bool _includeMaximized;
     private bool _disposed;
 
     public nint ActiveFullscreenMonitorHandle => _activeFullscreenMonitorHandle;
@@ -101,6 +102,21 @@ public sealed class FullscreenMonitorService : IDisposable
         }
     }
 
+    /// <summary>Also treats a maximized foreground window as fullscreen.</summary>
+    public void SetIncludeMaximized(bool include)
+    {
+        if (_disposed || _includeMaximized == include)
+        {
+            return;
+        }
+
+        _includeMaximized = include;
+        if (_started)
+        {
+            EvaluateNow();
+        }
+    }
+
     private void OnFallbackTick(object? sender, EventArgs e)
     {
         EvaluateNow();
@@ -136,7 +152,10 @@ public sealed class FullscreenMonitorService : IDisposable
 
         var snapshot = FullscreenDetector.CaptureForegroundWindow();
 
-        var fullscreenMonitor = FullscreenDetector.GetFullscreenMonitorHandle(snapshot, _currentProcessId);
+        var fullscreenMonitor = FullscreenDetector.GetFullscreenMonitorHandle(
+            snapshot,
+            _currentProcessId,
+            includeMaximized: _includeMaximized);
         if (fullscreenMonitor != _activeFullscreenMonitorHandle)
         {
             _activeFullscreenMonitorHandle = fullscreenMonitor;
@@ -152,7 +171,8 @@ public sealed class FullscreenMonitorService : IDisposable
             var isFullscreen = FullscreenDetector.IsFullscreenOnMonitor(
                 snapshot,
                 monitor,
-                _currentProcessId);
+                _currentProcessId,
+                includeMaximized: _includeMaximized);
 
             if (!_fullscreenByMonitor.TryGetValue(monitor.DeviceName, out var previous) || previous != isFullscreen)
             {

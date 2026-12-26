@@ -68,6 +68,9 @@ public partial class SettingsWindow : Window
             ShowOnAllMonitorsCheckBox.IsChecked = normalized.ShowOnAllMonitors;
             MonitorComboBox.IsEnabled = !normalized.ShowOnAllMonitors;
             VisibleCheckBox.IsChecked = normalized.IsVisible;
+            TuckOnMaximizedCheckBox.IsChecked = normalized.TuckOnMaximized;
+            GoogleCalendarCheckBox.IsChecked = normalized.UseGoogleCalendar == true;
+            RefreshCalendarUi();
             StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled();
             ShowPetInCompactCheckBox.IsChecked = normalized.ShowPetInCompactIsland;
             NotificationsCheckBox.IsChecked = normalized.NotificationsEnabled;
@@ -151,7 +154,13 @@ public partial class SettingsWindow : Window
 
     private void RefreshCalendarUi()
     {
-        CalendarStatusText.Text = _calendarService.StatusMessage;
+        var useGoogle = _currentSettings.UseGoogleCalendar == true;
+        GoogleCalendarPanel.Visibility = useGoogle ? Visibility.Visible : Visibility.Collapsed;
+        CalendarStatusText.Text = !useGoogle
+            ? "Kapalı: takvim bu bilgisayarda çalışır, giriş gerekmez."
+            : _calendarService.IsConfigured
+                ? _calendarService.StatusMessage
+                : "Bu sürümde Google bağlantı dosyası (oauth.config.json) yok. Kurulumu GitHub sayfasında anlatılıyor.";
 
         if (_calendarService.IsConnecting)
         {
@@ -446,6 +455,23 @@ public partial class SettingsWindow : Window
             {
                 _isUpdatingUi = false;
             }
+        }
+    }
+
+    private void OnTuckOnMaximizedChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_isInitializing && IsInitialized && !_isUpdatingUi)
+        {
+            EmitUpdate(_currentSettings with { TuckOnMaximized = TuckOnMaximizedCheckBox.IsChecked == true });
+        }
+    }
+
+    private void OnGoogleCalendarToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isInitializing && IsInitialized && !_isUpdatingUi)
+        {
+            EmitUpdate(_currentSettings with { UseGoogleCalendar = GoogleCalendarCheckBox.IsChecked == true });
+            RefreshCalendarUi();
         }
     }
 

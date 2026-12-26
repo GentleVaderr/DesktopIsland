@@ -18,7 +18,7 @@ Medya, bildirimler, pano, notlar, takvim, pomodoro ve küçük bir Tamagotchi, h
 ## Neden DesktopIsland?
 
 - **Odağınızı çalmaz.** Adaya tıklarken oyununuz veya IDE'niz odakta kalır. Yalnızca yazı yazarken geçici odak alır, `Esc` ile hemen bırakır.
-- **Tam ekranda kenara çekilir.** Oyun veya video açıkken üst kenarda 5 piksellik, tıklamayı geçiren ince bir şeride dönüşür. İmleci üst kenarda 350 ms bekletince geri gelir.
+- **Tam ekranda kenara çekilir.** Oyun, video veya büyütülmüş bir pencere açıkken üst kenarda 5 piksellik, tıklamayı geçiren ince bir şeride dönüşür. İmleci üst kenarda 350 ms bekletince geri gelir.
 - **Arka planda sakin kalır.** Ada gizliyken veya kenara çekilmişken ses analizi ve animasyonlar durur, gereksiz işlemci harcamaz.
 - **Verileriniz sizde kalır.** Bildirim içerikleri ve pano geçmişi yalnızca bellekte tutulur, takvim belirteçleri Windows DPAPI ile şifrelenir.
 
@@ -69,7 +69,7 @@ Kendiliğinden kaydedilen, düz `.md` ve `.txt` dosyaları olarak saklanan hızl
 </tr>
 </table>
 
-**Ayrıca Google Takvim:** aylık görünüm, günlük ajanda ve hızlı etkinlik ekleme. [Kurulumu aşağıda.](#google-takvim-oauth-kurulumu)
+**Ayrıca takvim:** aylık görünüm, günlük ajanda ve hızlı etkinlik ekleme. Hesap gerektirmez; isteyen [Google Takvim'i bağlayabilir.](#google-takvim-oauth-kurulumu)
 
 ### Altı evcil hayvan
 
@@ -104,7 +104,7 @@ Windows 10 (19041 ve üzeri) veya Windows 11, 64 bit gerekir. Yönetici izni ger
 | **Pano (Clipboard)** | Win32 `AddClipboardFormatListener` ile son 20 metin ve görsel kopyasını bellekte tutar (sabitleme, tek tıkla kopyalama, silme, sabitlenmeyenleri temizleme). Görseller dondurulmuş 96 px küçük resim olarak saklanır ve toplam bellek bütçesi (12 MB) ile sınırlandırılır. **Raf** görünümü, adaya sürüklenen dosya ve klasörlerin yolunu (en fazla 50) `%AppData%\DesktopIsland\shelf.json` içinde tutar; dosya sürüklenince ada kompakt moddayken de otomatik açılır, öğeler başka uygulamalara geri sürüklenebilir. |
 | **Notlar** | `%AppData%\DesktopIsland\Notes\` klasöründe düz `.md` / `.txt` dosyaları olarak saklanan hızlı notlar. 500 ms gecikmeli otomatik kayıt, yeniden adlandırma ve yol güvenliği koruması içerir. |
 | **Pomodoro** | Çalışma, kısa mola ve uzun mola döngülü kaymasız (drift-free) zamanlayıcı. Kompakt adada tek başına veya çalan medya ile yan yana sayaç rozeti olarak görünür; tamamlandığında görsel nabız ve isteğe bağlı sesli uyarı verir. |
-| **Google Takvim** | Aylık takvim ızgarası, gün bazlı ajanda ve hızlı etkinlik ekleme. PKCE + `http://127.0.0.1` loopback OAuth 2.0 akışı kullanır; erişim/yenileme belirteçleri Windows DPAPI (`ProtectedData`) ile yerel olarak şifrelenir. |
+| **Takvim** | Aylık takvim ızgarası, gün bazlı ajanda ve hızlı etkinlik ekleme. Varsayılan olarak yereldir, giriş istemez (`%AppData%\DesktopIsland\calendar.json`). Ayarlar'dan Google Takvim açılırsa PKCE + `http://127.0.0.1` loopback OAuth 2.0 akışı kullanır; erişim/yenileme belirteçleri Windows DPAPI (`ProtectedData`) ile yerel olarak şifrelenir. |
 | **Bildirimler** | Windows bildirim merkezini adaya taşır (varsayılan kapalı, Ayarlar'dan açılır): bildirim gelince ada genişleyip uygulamayı ve içeriği gösterir, Windows bildirim sesini çalar; tıklama uygulamayı açar, sekmede geçmiş listelenir. Etkinken Windows balonları "Rahatsız Etmeyin" ile susturulur ve kapanışta eski ayar geri yüklenir. Tam ekran oyunlarda yalnızca uygulama adı kısa süre ve tıklama-geçirgen görünür. İçerikler diske yazılmaz. |
 | **Tamagotchi Evcil Hayvan** | 6 tür (**Kedi, Köpek, Dino, Hayalet, Tilki, Kurbağa**), 24×24 piksellik klasik tek renk LCD çizimleri, 9 animasyon (sevilme dahil), parçacık efektleri, seviye/XP sistemi, Sol/Sağ mini oyunu, müzikle dans ve klasik yeşil LCD / tema uyumlu LCD modu. Çevrimdışı süre azalımı ve `%AppData%\DesktopIsland\pet_state.json` kalıcılığı destekler. Özel PNG/GIF sprite'lar `%AppData%\DesktopIsland\Sprites\` klasörüne bırakılarak kullanılabilir. |
 
@@ -123,7 +123,7 @@ Windows 10 (19041 ve üzeri) veya Windows 11, 64 bit gerekir. Yönetici izni ger
 
 ## Google Takvim OAuth Kurulumu
 
-Google Takvim modülü varsayılan olarak gizli anahtar olmadan gelir; etkinleştirmek için kendi Google Cloud Masaüstü OAuth istemcinizi eklemeniz gerekir:
+Bu adım isteğe bağlıdır; takvim kurulum yapmadan yerel olarak çalışır. Ayarlar'daki **Google Takvim kullan** seçeneği için kendi Google Cloud Masaüstü OAuth istemcinizi eklemeniz gerekir:
 
 1. [Google Cloud Console](https://console.cloud.google.com/) üzerinde bir proje oluşturun ve **Google Calendar API**'yi etkinleştirin.
 2. **APIs & Services → Credentials → Create Credentials → OAuth client ID** adımlarından **Desktop app** türünde istemci oluşturun.

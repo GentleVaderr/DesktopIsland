@@ -32,4 +32,4 @@ public sealed class CalendarDayCell : ObservableObject
     }
 }
 
-public sealed record CalendarAgendaItem(string Id, string Title, string TimeRangeText, bool IsAllDay);
+public sealed record CalendarAgendaItem(string Id, string Title, string TimeRangeText, bool IsAllDay, bool CanRemove);
