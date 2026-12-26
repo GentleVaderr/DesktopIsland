@@ -8,6 +8,7 @@ obj/
 *.sln.docstates
 [Dd]ebug/
 [Rr]elease/
+dist/
 x64/
 x86/
 TestResults/

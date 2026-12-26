@@ -117,6 +117,7 @@ public sealed class WindowManager : IDisposable
         }
 
         EnsureClipboardListenerAttached();
+        _fullscreenService.SetFallbackPollingEnabled(_windows.Count > 0);
         SyncShellWindowActivity();
     }
 

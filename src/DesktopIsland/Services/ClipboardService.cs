@@ -403,7 +403,12 @@ public sealed class ClipboardService : IDisposable
         }
 
         _disposed = true;
+        Interlocked.Increment(ref _captureGeneration);
         DetachCurrentWindow();
+        lock (_sync)
+        {
+            _store.ClearAll();
+        }
     }
 
     private enum ClipboardReadStatus

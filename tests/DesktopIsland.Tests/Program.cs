@@ -1184,10 +1184,140 @@ Run("ThemeService: 13 presets + Custom palette, hex validation, and alpha-only B
     AssertEqual("#00F0FF", ThemeService.ToHex(accentBrush.Color), "Custom accent color applied");
 });
 
+Run("StartupService: quoted command formatting, path extraction, and Run key toggle sync", () =>
+{
+    var sampleExe = @"C:\Program Files\DesktopIsland\DesktopIsland.exe";
+    var formatted = StartupService.FormatLaunchCommand(sampleExe);
+    AssertEqual($"\"{Path.GetFullPath(sampleExe)}\"", formatted, "Executable path wrapped in quotes");
+    AssertEqual(Path.GetFullPath(sampleExe), StartupService.ExtractExecutablePath(formatted), "Quoted path extracted");
+    AssertEqual(Path.GetFullPath(sampleExe), StartupService.ExtractExecutablePath($"{sampleExe} --minimized"), "Unquoted path with args extracted");
+
+    var memStore = new InMemoryStartupRegistryStore();
+    var startup = new StartupService(
+        processPathProvider: () => sampleExe,
+        registryStore: memStore);
+
+    AssertTrue(!startup.IsEnabled(), "Disabled initially when Run key absent");
+    AssertTrue(startup.SetEnabled(true), "Enable writes Run value");
+    AssertTrue(startup.IsEnabled(), "IsEnabled syncs true after write");
+    AssertEqual(formatted, startup.GetRegisteredCommand(), "Registry value stores quoted process path");
+    AssertEqual(StartupService.DefaultRunSubKeyPath, memStore.LastSubKey, "Uses HKCU Run subkey");
+    AssertEqual(StartupService.DefaultValueName, memStore.LastValueName, "Uses DesktopIsland value name");
+
+    // Moved executable path does not falsely report enabled until updated
+    var movedStartup = new StartupService(
+        processPathProvider: () => @"D:\Tools\DesktopIsland.exe",
+        registryStore: memStore);
+    AssertTrue(!movedStartup.IsEnabled(), "Different exe path reports disabled");
+
+    AssertTrue(startup.SetEnabled(false), "Disable removes Run value");
+    AssertTrue(!startup.IsEnabled(), "IsEnabled syncs false after delete");
+});
+
+Run("CrashLogger: appends timestamped diagnostics and enforces bounded log file size", () =>
+{
+    var tempDir = Path.Combine(Path.GetTempPath(), $"DesktopIsland_CrashTest_{Guid.NewGuid():N}");
+    var logPath = Path.Combine(tempDir, "logs", "crash.log");
+    try
+    {
+        CrashLogger.LogException("Dispatcher", new InvalidOperationException("Test patlaması"), isTerminating: false, logFilePath: logPath, maxBytes: 4096);
+        AssertTrue(File.Exists(logPath), "crash.log created");
+        var firstContent = File.ReadAllText(logPath);
+        AssertTrue(firstContent.Contains("[Dispatcher]", StringComparison.Ordinal), "Source logged");
+        AssertTrue(firstContent.Contains("Test patlaması", StringComparison.Ordinal), "Exception message logged");
+
+        // Write many large entries to exceed cap and ensure file stays bounded and retains latest entries
+        for (var i = 0; i < 40; i++)
+        {
+            CrashLogger.LogRaw("TaskScheduler", $"Entry-{i:D2}: " + new string('X', 220), logFilePath: logPath, maxBytes: 2048);
+        }
+
+        var fileInfo = new FileInfo(logPath);
+        AssertTrue(fileInfo.Length <= 2048, $"crash.log size {fileInfo.Length} must stay <= 2048 bytes");
+        var boundedText = File.ReadAllText(logPath);
+        AssertTrue(boundedText.Contains("Entry-39", StringComparison.Ordinal), "Newest entry preserved after truncation");
+    }
+    finally
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+});
+
+Run("ClipboardHistoryStore: enforces total image byte cap while prioritizing unpinned eviction", () =>
+{
+    var store = new ClipboardHistoryStore(maxItems: 20, maxImageBytes: 2500);
+    ClipboardEntry MakeImg(string tag, int size, bool pinned = false) => new(
+        Id: Guid.NewGuid(),
+        Kind: ClipboardEntryKind.Image,
+        ContentHash: "I:" + tag,
+        Text: null,
+        PreviewText: tag,
+        ImagePngBytes: new byte[size],
+        Thumbnail: null,
+        CapturedAt: DateTimeOffset.UtcNow,
+        IsPinned: pinned);
+
+    var pinnedImg = MakeImg("pinned-1", 1000, pinned: false);
+    AssertTrue(store.TryAdd(pinnedImg), "Add first image");
+    AssertTrue(store.TogglePin(pinnedImg.Id), "Pin first image");
+
+    AssertTrue(store.TryAdd(MakeImg("unpinned-2", 1000)), "Add second image (total 2000)");
+    AssertEqual(2000L, store.TotalImageBytes, "Total image bytes tracked");
+
+    // Adding a 3rd 1000-byte image pushes total to 3000 > 2500 -> must evict unpinned-2, keeping pinned-1 and new-3
+    AssertTrue(store.TryAdd(MakeImg("new-3", 1000)), "Add third image triggers byte cap eviction");
+    AssertTrue(store.TotalImageBytes <= 2500, $"Total image bytes {store.TotalImageBytes} <= 2500");
+    AssertTrue(store.Items.Any(x => x.ContentHash == "I:pinned-1"), "Pinned image preserved");
+    AssertTrue(store.Items.Any(x => x.ContentHash == "I:new-3"), "Newest image preserved");
+    AssertTrue(store.Items.All(x => x.ContentHash != "I:unpinned-2"), "Oldest unpinned image evicted");
+});
+
+Run("AudioVisualizerService: SetSuspended pauses visualizer when island is tucked or hidden", () =>
+{
+    using var media = new MediaService();
+    using var visualizer = new AudioVisualizerService(media, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+    AssertTrue(!visualizer.IsSuspended, "Not suspended initially");
+
+    visualizer.SetSuspended(true);
+    AssertTrue(visualizer.IsSuspended, "Suspended when island tucked/hidden");
+    AssertTrue(!visualizer.IsCapturing, "Not capturing while suspended");
+
+    visualizer.SetSuspended(false);
+    AssertTrue(!visualizer.IsSuspended, "Resumes suspension flag when untucked");
+});
+
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");
 return failures.Count == 0 ? 0 : 1;
 
 sealed record TestTokenPayload(string AccessToken, string RefreshToken);
+
+sealed class InMemoryStartupRegistryStore : IStartupRegistryStore
+{
+    private readonly Dictionary<(string, string), string> _values = new();
+
+    public string? LastSubKey { get; private set; }
+    public string? LastValueName { get; private set; }
+
+    public string? ReadValue(string subKeyPath, string valueName) =>
+        _values.TryGetValue((subKeyPath, valueName), out var value) ? value : null;
+
+    public void WriteValue(string subKeyPath, string valueName, string value)
+    {
+        LastSubKey = subKeyPath;
+        LastValueName = valueName;
+        _values[(subKeyPath, valueName)] = value;
+    }
+
+    public void DeleteValue(string subKeyPath, string valueName)
+    {
+        LastSubKey = subKeyPath;
+        LastValueName = valueName;
+        _values.Remove((subKeyPath, valueName));
+    }
+}
 
 sealed class ManualTimer : IDebounceTimer
 {

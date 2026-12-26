@@ -405,6 +405,15 @@ public sealed class AudioControlService : IDisposable
             }
 
             _disposed = true;
+            try
+            {
+                _rebindDebounceTimer.Change(Timeout.Infinite, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Already disposed.
+            }
+
             _rebindDebounceTimer.Dispose();
             DetachDevice(ref _outputDevice, OnOutputVolumeNotification);
             DetachDevice(ref _micDevice, OnMicVolumeNotification);

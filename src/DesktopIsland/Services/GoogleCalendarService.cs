@@ -274,7 +274,7 @@ public sealed class GoogleCalendarService : IDisposable
             }
 
             linkedCts?.Dispose();
-            _gate.Release();
+            TryReleaseGate();
         }
     }
 
@@ -326,7 +326,7 @@ public sealed class GoogleCalendarService : IDisposable
         }
         finally
         {
-            _gate.Release();
+            TryReleaseGate();
         }
     }
 
@@ -507,6 +507,18 @@ public sealed class GoogleCalendarService : IDisposable
         _calendarService = null;
         _credential = null;
         _connectedAccount = null;
+    }
+
+    private void TryReleaseGate()
+    {
+        try
+        {
+            _gate.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Service disposed while an async connect/disconnect was unwinding.
+        }
     }
 
     public void Dispose()

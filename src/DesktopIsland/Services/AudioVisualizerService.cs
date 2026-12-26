@@ -33,11 +33,13 @@ public sealed class AudioVisualizerService : IDisposable
     private WasapiLoopbackCapture? _capture;
     private float[] _monoScratch = Array.Empty<float>();
     private bool _shouldBeCapturing;
+    private bool _isExternallySuspended;
     private bool _isCapturing;
     private int _consecutiveStopRetries;
     private bool _disposed;
 
     public bool IsCapturing => _isCapturing;
+    public bool IsSuspended => _isExternallySuspended;
 
     public event Action<IReadOnlyList<double>>? BandsUpdated;
 
@@ -91,6 +93,37 @@ public sealed class AudioVisualizerService : IDisposable
         }
     }
 
+    public void SetSuspended(bool suspended)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(() => SetSuspended(suspended));
+            return;
+        }
+
+        if (_isExternallySuspended == suspended)
+        {
+            return;
+        }
+
+        _isExternallySuspended = suspended;
+        if (suspended)
+        {
+            _rebindTimer.Stop();
+            SuspendCapture(emitZeros: true);
+        }
+        else if (_shouldBeCapturing)
+        {
+            _consecutiveStopRetries = 0;
+            StartCapture();
+        }
+    }
+
     private void OnMediaStateChanged(MediaSnapshot snapshot)
     {
         if (_disposed)
@@ -106,7 +139,7 @@ public sealed class AudioVisualizerService : IDisposable
 
         _shouldBeCapturing = snapshot.IsPlaying;
 
-        if (_shouldBeCapturing)
+        if (_shouldBeCapturing && !_isExternallySuspended)
         {
             _consecutiveStopRetries = 0;
             StartCapture();
@@ -155,9 +188,9 @@ public sealed class AudioVisualizerService : IDisposable
         }
 
         // Always tear down capture bound to the old render endpoint.
-        SuspendCapture(emitZeros: !_shouldBeCapturing);
+        SuspendCapture(emitZeros: !_shouldBeCapturing || _isExternallySuspended);
 
-        if (_shouldBeCapturing)
+        if (_shouldBeCapturing && !_isExternallySuspended)
         {
             StartCapture();
         }
@@ -165,7 +198,7 @@ public sealed class AudioVisualizerService : IDisposable
 
     private void StartCapture()
     {
-        if (_disposed || _isCapturing)
+        if (_disposed || _isCapturing || _isExternallySuspended)
         {
             return;
         }
@@ -413,6 +446,7 @@ public sealed class AudioVisualizerService : IDisposable
         }
 
         SuspendCapture(emitZeros: false);
+        _monoScratch = Array.Empty<float>();
     }
 
     private sealed class RenderDeviceNotificationClient : IMMNotificationClient

@@ -19,6 +19,7 @@ public sealed class FullscreenMonitorService : IDisposable
     private nint _foregroundHook;
     private nint _moveSizeHook;
     private bool _started;
+    private bool _fallbackPollingEnabled = true;
     private bool _disposed;
 
     public event Action<string, bool>? FullscreenStateChanged;
@@ -34,7 +35,7 @@ public sealed class FullscreenMonitorService : IDisposable
         {
             Interval = FallbackPollInterval
         };
-        _fallbackTimer.Tick += (_, _) => EvaluateNow();
+        _fallbackTimer.Tick += OnFallbackTick;
     }
 
     public void Start()
@@ -64,7 +65,40 @@ public sealed class FullscreenMonitorService : IDisposable
             0,
             flags);
 
-        _fallbackTimer.Start();
+        if (_fallbackPollingEnabled)
+        {
+            _fallbackTimer.Start();
+        }
+
+        EvaluateNow();
+    }
+
+    public void SetFallbackPollingEnabled(bool enabled)
+    {
+        if (_disposed || _fallbackPollingEnabled == enabled)
+        {
+            return;
+        }
+
+        _fallbackPollingEnabled = enabled;
+        if (!_started)
+        {
+            return;
+        }
+
+        if (enabled)
+        {
+            _fallbackTimer.Start();
+            EvaluateNow();
+        }
+        else
+        {
+            _fallbackTimer.Stop();
+        }
+    }
+
+    private void OnFallbackTick(object? sender, EventArgs e)
+    {
         EvaluateNow();
     }
 
@@ -166,6 +200,7 @@ public sealed class FullscreenMonitorService : IDisposable
 
         _disposed = true;
         _fallbackTimer.Stop();
+        _fallbackTimer.Tick -= OnFallbackTick;
 
         if (_foregroundHook != 0)
         {

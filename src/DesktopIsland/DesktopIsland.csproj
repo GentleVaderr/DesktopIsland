@@ -8,8 +8,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>12.0</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\DesktopIsland.ico</ApplicationIcon>
     <AssemblyName>DesktopIsland</AssemblyName>
     <RootNamespace>DesktopIsland</RootNamespace>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <Product>DesktopIsland</Product>
+    <Description>Retro-modern TUI masaüstü adası</Description>
     <!-- WPF owns process-level PerMonitorV2 DPI via app.manifest; WinForms is used only for NotifyIcon -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
@@ -27,8 +34,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\DesktopIsland.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="oauth.config.json" Condition="Exists('oauth.config.json')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>
   </ItemGroup>
 </Project>
