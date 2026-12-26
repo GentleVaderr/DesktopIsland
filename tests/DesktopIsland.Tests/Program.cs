@@ -1,6 +1,7 @@
 using System.IO;
 using DesktopIsland.Core;
 using DesktopIsland.Modules;
+using DesktopIsland.Modules.Clipboard;
 using DesktopIsland.Modules.HardwareHud;
 using DesktopIsland.Modules.VirtualPet;
 using DesktopIsland.Services;
@@ -1433,6 +1434,95 @@ Run("FullscreenDetector: 8px physical tolerance, MonitorFromWindow scoping, live
         WindowTitle = "Netflix"
     };
     AssertTrue(FullscreenDetector.IsFullscreenOnMonitorHandle(elevatedUnknownCore, hMon1, selfPid), "CoreWindow with OpenProcess denied still triggers fullscreen");
+});
+
+Run("HoverStateMachine: file drag expands immediately, survives child leave/over, collapses on leave", () =>
+{
+    var timers = new List<ManualTimer>();
+    using var sm = new HoverStateMachine(() =>
+    {
+        var t = new ManualTimer();
+        timers.Add(t);
+        return t;
+    });
+    var hoverIn = timers[0];
+    var hoverOut = timers[1];
+
+    sm.OnPointerEnter();
+    sm.OnDragOver();
+    AssertEqual(IslandVisualState.Expanded, sm.State, "Drag expands without debounce");
+    AssertTrue(!hoverIn.IsRunning, "Pending hover-in is cancelled");
+
+    sm.OnPointerLeave();
+    AssertTrue(hoverOut.IsRunning, "Leave starts grace");
+    sm.OnDragOver();
+    AssertTrue(!hoverOut.IsRunning, "DragOver cancels grace");
+
+    sm.OnPointerLeave();
+    hoverOut.Trigger();
+    AssertEqual(IslandVisualState.Compact, sm.State, "Collapses after leaving");
+
+    sm.SetFullscreen(true);
+    sm.OnDragOver();
+    AssertEqual(IslandVisualState.Tucked, sm.State, "Tucked strip only opens through the dwell");
+});
+
+Run("FileShelfService: add, dedupe, cap, persistence, removal keeps files, corrupt fallback", () =>
+{
+    var root = Path.Combine(Path.GetTempPath(), "DesktopIslandShelf_" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(root);
+    try
+    {
+        var store = Path.Combine(root, "state", "shelf.json");
+        string MakeFile(string name)
+        {
+            var p = Path.Combine(root, name);
+            File.WriteAllText(p, "x");
+            return p;
+        }
+
+        var a = MakeFile("a.txt");
+        var b = MakeFile("b.txt");
+        var folder = Path.Combine(root, "folder");
+        Directory.CreateDirectory(folder);
+
+        var shelf = new FileShelfService(store);
+        var first = shelf.AddPaths(new[] { a, b, folder + Path.DirectorySeparatorChar, Path.Combine(root, "missing.txt") });
+        AssertEqual(new ShelfAddResult(3, 0, 1, false), first);
+        AssertTrue(shelf.Items.Select(x => x.Path).SequenceEqual(new[] { a, b, folder }), "Drop order kept");
+        AssertTrue(shelf.Items[2].IsDirectory, "Folder detected");
+
+        AssertEqual(new ShelfAddResult(0, 1, 0, false), shelf.AddPaths(new[] { b.ToUpperInvariant() }));
+        AssertEqual(b, shelf.Items[0].Path, "Duplicate moves to top");
+
+        var reloaded = new FileShelfService(store);
+        AssertTrue(reloaded.Items.SequenceEqual(shelf.Items), "Survives restart");
+
+        AssertTrue(reloaded.Remove(reloaded.Items[0].Id), "Remove");
+        AssertTrue(File.Exists(b), "Removing never deletes the file");
+
+        var many = Enumerable.Range(0, FileShelfService.MaxItems).Select(i => MakeFile($"m{i}.txt")).ToArray();
+        var overflow = reloaded.AddPaths(many);
+        AssertTrue(overflow.IsFull, "Full reported");
+        AssertEqual(2, overflow.Rejected);
+        AssertTrue(reloaded.Items.Any(x => x.Path == a), "Existing items are not evicted");
+
+        File.WriteAllText(store, "{broken");
+        AssertEqual(0, new FileShelfService(store).Items.Count, "Corrupt file falls back to empty");
+    }
+    finally
+    {
+        Directory.Delete(root, recursive: true);
+    }
+});
+
+Run("Shelf: drop effect never moves and sizes format cleanly", () =>
+{
+    var all = System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move | System.Windows.DragDropEffects.Link;
+    AssertEqual(System.Windows.DragDropEffects.Copy, IslandWindow.ResolveShelfDropEffect(all));
+    AssertEqual(System.Windows.DragDropEffects.None, IslandWindow.ResolveShelfDropEffect(System.Windows.DragDropEffects.Move));
+    AssertEqual("512 B", ShelfItemViewModel.FormatSize(512));
+    AssertEqual("1,5 MB", ShelfItemViewModel.FormatSize(1536 * 1024));
 });
 
 Console.WriteLine($"Summary: {passed} passed, {failures.Count} failed.");

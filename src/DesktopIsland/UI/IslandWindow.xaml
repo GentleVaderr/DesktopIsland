@@ -71,7 +71,12 @@
               VerticalAlignment="Top"
               Background="Transparent"
               MouseEnter="OnPillMouseEnter"
-              MouseLeave="OnPillMouseLeave">
+              MouseLeave="OnPillMouseLeave"
+              AllowDrop="True"
+              PreviewDragEnter="OnPillPreviewDragOver"
+              PreviewDragOver="OnPillPreviewDragOver"
+              PreviewDragLeave="OnPillPreviewDragLeave"
+              PreviewDrop="OnPillPreviewDrop">
             <!-- Invisible hit-bridge covering the 8px top gap only while Expanded so peeked top-edge cursors stay inside PillHitArea -->
             <Border x:Name="PeekTopBridge"
                     Height="8"

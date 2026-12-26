@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows.Input;
 using System.Windows.Threading;
 using DesktopIsland.Core;
@@ -15,15 +16,20 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
     private readonly IDebounceTimer _statusTimer;
 
     private string _statusMessage = string.Empty;
+    private bool _isShelfVisible;
     private bool _disposed;
 
-    public ClipboardViewModel(ClipboardService clipboardService, Dispatcher dispatcher)
+    public ClipboardViewModel(ClipboardService clipboardService, FileShelfService shelfService, Dispatcher dispatcher)
     {
         _clipboardService = clipboardService;
         _dispatcher = dispatcher;
         _statusTimer = new DispatcherDebounceTimer(dispatcher);
 
         Items = new ObservableCollection<ClipboardItemViewModel>();
+        Shelf = new ShelfViewModel(shelfService, dispatcher);
+        Shelf.PropertyChanged += OnShelfPropertyChanged;
+        ShowHistoryCommand = new RelayCommand(() => IsShelfVisible = false);
+        ShowShelfCommand = new RelayCommand(ShowShelf);
 
         CopyItemCommand = new RelayCommand<Guid>(OnCopyItem);
         TogglePinCommand = new RelayCommand<Guid>(id => _clipboardService.TogglePin(id));
@@ -38,6 +44,10 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<ClipboardItemViewModel> Items { get; }
 
+    public ShelfViewModel Shelf { get; }
+
+    public ICommand ShowHistoryCommand { get; }
+    public ICommand ShowShelfCommand { get; }
     public ICommand CopyItemCommand { get; }
     public ICommand TogglePinCommand { get; }
     public ICommand DeleteItemCommand { get; }
@@ -54,12 +64,43 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _statusMessage, value))
             {
-                OnPropertyChanged(nameof(HasStatusMessage));
+                OnPropertyChanged(nameof(ActiveStatusMessage));
             }
         }
     }
 
-    public bool HasStatusMessage => !string.IsNullOrEmpty(StatusMessage);
+    public bool IsShelfVisible
+    {
+        get => _isShelfVisible;
+        private set
+        {
+            if (SetProperty(ref _isShelfVisible, value))
+            {
+                OnPropertyChanged(nameof(IsHistoryVisible));
+                OnPropertyChanged(nameof(ActiveCountText));
+                OnPropertyChanged(nameof(ActiveStatusMessage));
+            }
+        }
+    }
+
+    public bool IsHistoryVisible => !IsShelfVisible;
+    public string ActiveCountText => IsShelfVisible ? Shelf.ItemCountText : ItemCountText;
+    public string ActiveStatusMessage => IsShelfVisible ? Shelf.StatusMessage : StatusMessage;
+
+    public void ShowShelf() => IsShelfVisible = true;
+
+    private void OnShelfPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ShelfViewModel.ItemCountText):
+                OnPropertyChanged(nameof(ActiveCountText));
+                break;
+            case nameof(ShelfViewModel.StatusMessage):
+                OnPropertyChanged(nameof(ActiveStatusMessage));
+                break;
+        }
+    }
 
     private void OnCopyItem(Guid id)
     {
@@ -115,6 +156,7 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasUnpinnedItems));
         OnPropertyChanged(nameof(ItemCountText));
+        OnPropertyChanged(nameof(ActiveCountText));
         ClearUnpinnedCommand.RaiseCanExecuteChanged();
     }
 
@@ -128,5 +170,7 @@ public sealed class ClipboardViewModel : ObservableObject, IDisposable
         _disposed = true;
         _clipboardService.HistoryChanged -= OnHistoryChanged;
         _statusTimer.Dispose();
+        Shelf.PropertyChanged -= OnShelfPropertyChanged;
+        Shelf.Dispose();
     }
 }

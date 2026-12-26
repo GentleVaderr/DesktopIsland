@@ -42,6 +42,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         AudioVisualizerService visualizerService,
         AudioControlService audioControlService,
         ClipboardService clipboardService,
+        FileShelfService fileShelfService,
         NotesService notesService,
         PomodoroService pomodoroService,
         GoogleCalendarService calendarService,
@@ -51,7 +52,7 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         _visualizerService = visualizerService;
         HardwareHud = new HardwareHudViewModel(audioControlService, dispatcher);
         Media = new MediaViewModel(mediaService, visualizerService, HardwareHud, dispatcher);
-        Clipboard = new ClipboardViewModel(clipboardService, dispatcher);
+        Clipboard = new ClipboardViewModel(clipboardService, fileShelfService, dispatcher);
         Notes = new NotesViewModel(notesService, dispatcher);
         Pomodoro = new PomodoroViewModel(pomodoroService, dispatcher);
         Calendar = new CalendarViewModel(calendarService, dispatcher);
@@ -191,6 +192,17 @@ public sealed class IslandShellViewModel : ObservableObject, IDisposable
         {
             tab.IsSelected = tab.Id == tabId;
         }
+    }
+
+    /// <summary>Brings the file shelf (inside the clipboard tab) to the front. Safe to call on every DragOver.</summary>
+    public void OpenShelf()
+    {
+        if (ActiveTab != IslandModuleId.Clipboard)
+        {
+            SelectTab(IslandModuleId.Clipboard);
+        }
+
+        Clipboard.ShowShelf();
     }
 
     public void SetShowPetInCompactIsland(bool enabled)

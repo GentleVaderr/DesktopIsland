@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -41,6 +42,8 @@ public partial class IslandWindow : Window
 
     private static readonly TimeSpan TuckPollInterval = TimeSpan.FromMilliseconds(60);
 
+    private static readonly TimeSpan PostDragPollInterval = TimeSpan.FromMilliseconds(150);
+
     private static readonly Thickness NormalMargin = new(0, 8, 0, 0);
     private static readonly Thickness TuckedMargin = new(0, 0, 0, 0);
 
@@ -51,6 +54,7 @@ public partial class IslandWindow : Window
     private readonly FocusController _focusController = new();
     private readonly HoverStateMachine _hoverStateMachine;
     private readonly DispatcherTimer _tuckPollTimer;
+    private readonly DispatcherTimer _postDragTimer;
     private readonly IslandShellViewModel _shellViewModel;
 
     private MonitorInfo _monitor;
@@ -88,6 +92,12 @@ public partial class IslandWindow : Window
             Interval = TuckPollInterval
         };
         _tuckPollTimer.Tick += OnTuckPollTick;
+
+        _postDragTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = PostDragPollInterval
+        };
+        _postDragTimer.Tick += OnPostDragTick;
 
         _focusController.TextInputActiveChanged += OnTextInputActiveChanged;
         _focusController.CollapseRequested += OnFocusCollapseRequested;
@@ -174,6 +184,124 @@ public partial class IslandWindow : Window
     private void OnPillMouseLeave(object sender, MouseEventArgs e)
     {
         _hoverStateMachine.OnPointerLeave();
+    }
+
+    // Preview (tunneling) events run before the TextBoxes, which would otherwise refuse file drops.
+    private void OnPillPreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+
+        var shelf = _shellViewModel.Clipboard.Shelf;
+        if (shelf.IsDraggingOut)
+        {
+            // Our own item passing by keeps an open island open but never re-opens a collapsed one.
+            if (_hoverStateMachine.State == IslandVisualState.Expanded)
+            {
+                _hoverStateMachine.OnDragOver();
+            }
+
+            return;
+        }
+
+        e.Effects = ResolveShelfDropEffect(e.AllowedEffects);
+        if (e.Effects == DragDropEffects.None)
+        {
+            return;
+        }
+
+        _postDragTimer.Stop();
+        _shellViewModel.OpenShelf();
+        shelf.IsDropTarget = true;
+        _hoverStateMachine.OnDragOver();
+    }
+
+    // Also raised when moving between child elements; the DragOver that follows cancels the hover-out grace.
+    private void OnPillPreviewDragLeave(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        _shellViewModel.Clipboard.Shelf.IsDropTarget = false;
+        _hoverStateMachine.OnPointerLeave();
+    }
+
+    private void OnPillPreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var shelf = _shellViewModel.Clipboard.Shelf;
+        shelf.IsDropTarget = false;
+        e.Effects = shelf.IsDraggingOut ? DragDropEffects.None : ResolveShelfDropEffect(e.AllowedEffects);
+
+        if (e.Effects != DragDropEffects.None)
+        {
+            try
+            {
+                if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+                {
+                    shelf.AddFiles(paths);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[IslandWindow] Reading dropped files failed: {ex.Message}");
+                e.Effects = DragDropEffects.None;
+            }
+        }
+
+        TrackPointerAfterDrag();
+    }
+
+    /// <summary>Never reports Move: the drag source could delete the original after the drop.</summary>
+    public static DragDropEffects ResolveShelfDropEffect(DragDropEffects allowed)
+    {
+        if (allowed.HasFlag(DragDropEffects.Copy))
+        {
+            return DragDropEffects.Copy;
+        }
+
+        return allowed.HasFlag(DragDropEffects.Link) ? DragDropEffects.Link : DragDropEffects.None;
+    }
+
+    /// <summary>
+    /// WPF misses MouseEnter/MouseLeave around an OLE drag, so follow the cursor until it leaves the expanded island.
+    /// </summary>
+    public void TrackPointerAfterDrag()
+    {
+        if (_hwnd != 0 && _hoverStateMachine.State == IslandVisualState.Expanded)
+        {
+            _postDragTimer.Start();
+        }
+    }
+
+    private void OnPostDragTick(object? sender, EventArgs e)
+    {
+        if (_hoverStateMachine.State != IslandVisualState.Expanded)
+        {
+            _postDragTimer.Stop();
+            return;
+        }
+
+        if (NativeMethods.GetCursorPos(out var pt)
+            && !_monitor.GetTopCenterHotzonePx(ExpandedWidth, NormalMargin.Top + ExpandedHeight).Contains(pt.X, pt.Y))
+        {
+            _postDragTimer.Stop();
+            Mouse.Synchronize();
+            _hoverStateMachine.OnPointerLeave();
+        }
     }
 
     private void OnCompactModeChanged(CompactPresentationMode mode)
@@ -542,6 +670,8 @@ public partial class IslandWindow : Window
         Closed -= OnWindowClosed;
         _tuckPollTimer.Stop();
         _tuckPollTimer.Tick -= OnTuckPollTick;
+        _postDragTimer.Stop();
+        _postDragTimer.Tick -= OnPostDragTick;
         _shellViewModel.CompactModeChanged -= OnCompactModeChanged;
         _shellViewModel.CompactMediaTitleChanged -= OnCompactMediaTitleChanged;
         _shellViewModel.MediaTrackChanged -= OnMediaTrackChanged;

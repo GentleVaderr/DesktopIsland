@@ -126,6 +126,23 @@ public sealed class HoverStateMachine : IDisposable
         });
     }
 
+    /// <summary>
+    /// Files are being dragged over the island: expand at once, since the debounce only guards against
+    /// accidental hovers. Safe to call on every DragOver; leaving is reported through OnPointerLeave.
+    /// </summary>
+    public void OnDragOver()
+    {
+        if (_disposed || State is not (IslandVisualState.Compact or IslandVisualState.Expanded))
+        {
+            return;
+        }
+
+        _isPointerInside = true;
+        _hoverInTimer.Stop();
+        _hoverOutTimer.Stop();
+        TransitionTo(IslandVisualState.Expanded);
+    }
+
     public void OnPointerLeave()
     {
         if (_disposed)

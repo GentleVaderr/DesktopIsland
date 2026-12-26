@@ -64,6 +64,7 @@ public partial class App : Application
             _audioVisualizerService,
             _audioControlService,
             _clipboardService,
+            new FileShelfService(),
             _notesService,
             _pomodoroService,
             _googleCalendarService,
